@@ -94,6 +94,29 @@ class emunpuDevice:public Device{
     // same way RMS_NORM's num_buffers tells its 2- and 3-buffer forms apart.
     Error do_vector_op(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
 
+    Error do_reduce_op(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
+        //  c=A*v   (A -> matrix , v -> vector)
+        Error do_matvec(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
+
+      //  c += a * b, in-place
+        Error do_fma(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
+
+        //C = relu?( A*B + bias ) 
+        Error do_gemm(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
+
+        // Layer normalization over the last dimension:
+//   c = (a - mean(a)) / sqrt(var(a) + eps) * gamma + beta
+// |gamma| / |beta| are length-|width| vectors broadcast across rows; either may
+// be 0 to skip that term.
+        Error do_layer_norm(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
+
+
+        // A full linear layer: C = act?( A*B (+ bias) ), i.e. emunpu_gemm generalized
+// from ReLU-only to any activation. |bias| may be 0 and |act| may be NULL.
+        Error do_linear(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
+
+
+   
 public:
     emunpuDevice();
     ~emunpuDevice() override;
