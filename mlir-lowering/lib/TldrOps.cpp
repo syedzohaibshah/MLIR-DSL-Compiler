@@ -11,5 +11,9 @@ LogicalResult SoftmaxOp::verify() {
   if (type.getRank() != 2)
     return emitOpError("expects a rank-2 tensor (rows x width); got rank ")
            << type.getRank();
+  int64_t axis = getAxis();
+  if (axis < 0 || axis >= type.getRank())
+    return emitOpError("axis ") << axis << " is out of range for rank "
+                                 << type.getRank();
   return success();
 }

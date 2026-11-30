@@ -89,18 +89,17 @@ Value lowerBuiltinCall(OpBuilder &builder, Location loc, const json &call,
       die("softmax expects exactly 2 arguments, got " +
           std::to_string(args.size()));
     Value input = lookupVariable(args[0], symtab);
-    const json &flag = args[1];
-    if (flag.at("kind").get<std::string>() != "Constant")
+    const json &axisArg = args[1];
+    if (axisArg.at("kind").get<std::string>() != "Constant")
       die("the importer only supports a literal constant as softmax's "
-          "second argument right now, got AST kind '" +
-          flag.at("kind").get<std::string>() + "'");
-    double flagValue = flag.at("value").get<double>();
-    if (flagValue != 0.0 && flagValue != 1.0)
-      die("softmax's second argument must be 0 (softmax) or 1 "
-          "(log_softmax), got " +
-          std::to_string(flagValue));
+          "axis argument right now, got AST kind '" +
+          axisArg.at("kind").get<std::string>() + "'");
+    double axisValue = axisArg.at("value").get<double>();
+    if (axisValue != static_cast<int64_t>(axisValue))
+      die("softmax's axis argument must be a whole number, got " +
+          std::to_string(axisValue));
     return builder.create<tldr::SoftmaxOp>(loc, input.getType(), input,
-                                            flagValue != 0.0);
+                                            static_cast<int64_t>(axisValue));
   }
 
   die("the importer does not lower builtin op '" + op +

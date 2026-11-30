@@ -11,6 +11,6 @@ func.func @smoke(%a: tensor<4x8xf32>, %b: tensor<8x16xf32>) -> tensor<4x16xf32> 
   %mm = linalg.matmul ins(%a, %b : tensor<4x8xf32>, tensor<8x16xf32>)
                        outs(%init : tensor<4x16xf32>) -> tensor<4x16xf32>
   %r = tldr.relu %mm : tensor<4x16xf32>
-  %s = tldr.softmax %r {log_softmax = false} : tensor<4x16xf32>
+  %s = tldr.softmax %r {axis = 1 : i64} : tensor<4x16xf32>
   return %s : tensor<4x16xf32>
 }

@@ -2,5 +2,5 @@ softmax_kernel(
     A : Tensor[f32, (2, 4)],
     B : Tensor[f32, (2, 4)]
 ) -> [B] {
-    B = softmax(A, 0)
+    B = softmax(A, 1)
 }

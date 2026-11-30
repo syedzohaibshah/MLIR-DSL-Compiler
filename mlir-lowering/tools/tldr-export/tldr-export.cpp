@@ -161,12 +161,19 @@ int main(int argc, char **argv) {
       continue;
     }
     // LAUNCH op_id 5 (SOFTMAX). Scalars are rows, width, log_softmax, in
-    // that order -- see hal/emunpu_device.cpp's do_softmax. rows/width come
-    // from the input's shape, not a scalar: SoftmaxOp::verify() already
-    // guarantees rank 2 by the time this tool ever sees it.
+    // that order -- see hal/emunpu_device.cpp's do_softmax. The kernel can
+    // only ever normalize the last axis of a rank-2 buffer, so any other
+    // axis the DSL asks for is a named error here, not a silent mismatch.
+    // The DSL has no way to ask for log_softmax, so that scalar is always 0.
     if (auto softmax = llvm::dyn_cast<tldr::SoftmaxOp>(op)) {
-      int inputBuffer = lookupBuffer(emitter, softmax.getInput());
       auto inputType = llvm::cast<RankedTensorType>(softmax.getInput().getType());
+      int64_t lastAxis = inputType.getRank() - 1;
+      int64_t axis = static_cast<int64_t>(softmax.getAxis());
+      if (axis != lastAxis)
+        die("the runtime's SOFTMAX kernel can only normalize the last axis "
+            "(" +
+            std::to_string(lastAxis) + "); got axis " + std::to_string(axis));
+      int inputBuffer = lookupBuffer(emitter, softmax.getInput());
       int64_t rows = inputType.getDimSize(0);
       int64_t width = inputType.getDimSize(1);
       int64_t outBytes = byteSizeOf(softmax.getResult().getType());
@@ -174,7 +181,7 @@ int main(int argc, char **argv) {
       emitter.emitLaunch("5 2 " + std::to_string(inputBuffer) + " " +
                           std::to_string(outputBuffer) + " 3 " +
                           std::to_string(rows) + " " + std::to_string(width) +
-                          " " + std::to_string(softmax.getLogSoftmax() ? 1 : 0));
+                          " 0");
       emitter.bufferOf[softmax.getResult()] = outputBuffer;
       continue;
     }
