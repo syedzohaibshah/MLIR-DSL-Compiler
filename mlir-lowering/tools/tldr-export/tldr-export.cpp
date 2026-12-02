@@ -3,12 +3,14 @@
 // MLIR -> the exact text format runtime/bytecode-vm reads.
 //
 // Deliberately narrow, same spirit as tldr-import: only linalg.matmul,
-// tldr.relu and tldr.softmax are wired up as LAUNCH-able ops right now.
-// Anything else in the function body is a named error, not a guess.
+// arith.addf, arith.mulf, tldr.relu, tldr.softmax, tldr.rmsnorm and
+// tldr.silu are wired up as LAUNCH-able ops right now. Anything else in
+// the function body is a named error, not a guess.
 
 #include "tldr/TldrDialect.h"
 #include "tldr/TldrOps.h"
 
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Linalg/IR/Linalg.h"
 #include "mlir/Dialect/Tensor/IR/Tensor.h"
@@ -18,6 +20,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/Support/raw_ostream.h"
 
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -105,6 +108,7 @@ int main(int argc, char **argv) {
   context.getOrLoadDialect<func::FuncDialect>();
   context.getOrLoadDialect<linalg::LinalgDialect>();
   context.getOrLoadDialect<tensor::TensorDialect>();
+  context.getOrLoadDialect<arith::ArithDialect>();
 
   OwningOpRef<ModuleOp> module =
       parseSourceFile<ModuleOp>(argv[1], &context);
@@ -181,6 +185,92 @@ int main(int argc, char **argv) {
       emitter.bufferOf[matmul.getResult(0)] = outputBuffer;
       continue;
     }
+    // LAUNCH op_id 1 (VEC_ADD). arith.addf over tensors already means
+    // exactly this, so there's no tldr op for it -- same call matmul made
+    // for linalg.matmul.
+    if (auto addf = llvm::dyn_cast<arith::AddFOp>(op)) {
+      auto type = llvm::dyn_cast<RankedTensorType>(addf.getType());
+      if (!type)
+        die("tldr-export only lowers arith.addf over tensors, not scalars");
+      int64_t count = type.getNumElements();
+      int aBuffer = lookupBuffer(emitter, addf.getLhs());
+      int bBuffer = lookupBuffer(emitter, addf.getRhs());
+      int64_t outBytes = byteSizeOf(type);
+      int outputBuffer = emitter.emitAlloc(outBytes);
+      emitter.emitLaunch("1 3 " + std::to_string(aBuffer) + " " +
+                          std::to_string(bBuffer) + " " +
+                          std::to_string(outputBuffer) + " 1 " +
+                          std::to_string(count));
+      emitter.bufferOf[addf.getResult()] = outputBuffer;
+      continue;
+    }
+    // LAUNCH op_id 8 (VECTOR_OP), kind=MUL (2), bcast_period=0 (no
+    // broadcast -- B has the same shape as A). arith.mulf over tensors
+    // already means exactly this; there's no dedicated MUL op_id the way
+    // VEC_ADD exists for add.
+    if (auto mulf = llvm::dyn_cast<arith::MulFOp>(op)) {
+      auto type = llvm::dyn_cast<RankedTensorType>(mulf.getType());
+      if (!type)
+        die("tldr-export only lowers arith.mulf over tensors, not scalars");
+      int64_t count = type.getNumElements();
+      int aBuffer = lookupBuffer(emitter, mulf.getLhs());
+      int bBuffer = lookupBuffer(emitter, mulf.getRhs());
+      int64_t outBytes = byteSizeOf(type);
+      int outputBuffer = emitter.emitAlloc(outBytes);
+      emitter.emitLaunch("8 3 " + std::to_string(aBuffer) + " " +
+                          std::to_string(bBuffer) + " " +
+                          std::to_string(outputBuffer) + " 3 " +
+                          std::to_string(count) + " 2 0");
+      emitter.bufferOf[mulf.getResult()] = outputBuffer;
+      continue;
+    }
+    // LAUNCH op_id 4 (RMS_NORM). 2 buffers (A, C) skip gamma; 3
+    // (A, gamma, C) apply it -- see do_rms_norm in hal/emunpu_device.cpp.
+    // eps travels as the float's raw bits (FLOAT_BITS), not its value --
+    // memcpy, not a cast, the same rule bytecode-contract.md states for
+    // every FLOAT_BITS scalar.
+    if (auto rmsnorm = llvm::dyn_cast<tldr::RmsNormOp>(op)) {
+      auto inputType = llvm::cast<RankedTensorType>(rmsnorm.getInput().getType());
+      int64_t rows = inputType.getDimSize(0);
+      int64_t width = inputType.getDimSize(1);
+      int inputBuffer = lookupBuffer(emitter, rmsnorm.getInput());
+      float eps = rmsnorm.getEps().convertToFloat();
+      int32_t epsBits;
+      std::memcpy(&epsBits, &eps, sizeof(float));
+      int64_t outBytes = byteSizeOf(rmsnorm.getResult().getType());
+      int outputBuffer = emitter.emitAlloc(outBytes);
+      std::string line = "4 ";
+      if (Value gamma = rmsnorm.getGamma()) {
+        int gammaBuffer = lookupBuffer(emitter, gamma);
+        line += "3 " + std::to_string(inputBuffer) + " " +
+                std::to_string(gammaBuffer) + " " +
+                std::to_string(outputBuffer);
+      } else {
+        line += "2 " + std::to_string(inputBuffer) + " " +
+                std::to_string(outputBuffer);
+      }
+      line += " 3 " + std::to_string(rows) + " " + std::to_string(width) +
+              " " + std::to_string(epsBits);
+      emitter.emitLaunch(line);
+      emitter.bufferOf[rmsnorm.getResult()] = outputBuffer;
+      continue;
+    }
+    // LAUNCH op_id 7 (ACTIVATION), kind=SILU (8). alpha/beta are unused by
+    // SiLU but the signature always carries them -- 0 is the bits of
+    // 0.0f, the literal bytecode-contract.md says to pass when a kind
+    // ignores a FLOAT_BITS scalar.
+    if (auto silu = llvm::dyn_cast<tldr::SiluOp>(op)) {
+      int inputBuffer = lookupBuffer(emitter, silu.getInput());
+      auto inputType = llvm::cast<RankedTensorType>(silu.getInput().getType());
+      int64_t count = inputType.getNumElements();
+      int64_t outBytes = byteSizeOf(silu.getResult().getType());
+      int outputBuffer = emitter.emitAlloc(outBytes);
+      emitter.emitLaunch("7 2 " + std::to_string(inputBuffer) + " " +
+                          std::to_string(outputBuffer) + " 4 " +
+                          std::to_string(count) + " 8 0 0");
+      emitter.bufferOf[silu.getResult()] = outputBuffer;
+      continue;
+    }
     if (auto relu = llvm::dyn_cast<tldr::ReluOp>(op)) {
       int inputBuffer = lookupBuffer(emitter, relu.getInput());
       auto inputType = llvm::cast<RankedTensorType>(relu.getInput().getType());
@@ -219,7 +309,8 @@ int main(int argc, char **argv) {
       continue;
     }
     die("tldr-export does not lower op '" + op.getName().getStringRef().str() +
-        "' yet (only linalg.matmul/tldr.relu/tldr.softmax are wired up so far)");
+        "' yet (only linalg.matmul, arith.addf, arith.mulf, tldr.relu, "
+        "tldr.softmax, tldr.rmsnorm and tldr.silu are wired up so far)");
   }
   returnOp = llvm::cast<func::ReturnOp>(entry.getTerminator());
 

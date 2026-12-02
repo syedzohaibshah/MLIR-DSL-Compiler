@@ -17,3 +17,19 @@ LogicalResult SoftmaxOp::verify() {
                                  << type.getRank();
   return success();
 }
+
+LogicalResult RmsNormOp::verify() {
+  auto type = llvm::cast<RankedTensorType>(getInput().getType());
+  if (type.getRank() != 2)
+    return emitOpError("expects a rank-2 tensor (rows x width); got rank ")
+           << type.getRank();
+  if (Value gamma = getGamma()) {
+    auto gammaType = llvm::cast<RankedTensorType>(gamma.getType());
+    if (gammaType.getRank() != 1 ||
+        gammaType.getDimSize(0) != type.getDimSize(1))
+      return emitOpError("gamma must be a rank-1 tensor of size ")
+             << type.getDimSize(1) << " (the input's width); got "
+             << gammaType;
+  }
+  return success();
+}
