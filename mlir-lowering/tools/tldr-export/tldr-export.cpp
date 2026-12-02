@@ -2,9 +2,9 @@
 // half of the middle: tldr-import goes JSON AST -> MLIR, this tool goes
 // MLIR -> the exact text format runtime/bytecode-vm reads.
 //
-// Deliberately narrow, same spirit as tldr-import: only tldr.relu and
-// tldr.softmax are wired up as LAUNCH-able ops right now. Anything else in
-// the function body is a named error, not a guess.
+// Deliberately narrow, same spirit as tldr-import: only linalg.matmul,
+// tldr.relu and tldr.softmax are wired up as LAUNCH-able ops right now.
+// Anything else in the function body is a named error, not a guess.
 
 #include "tldr/TldrDialect.h"
 #include "tldr/TldrOps.h"
@@ -148,6 +148,39 @@ int main(int argc, char **argv) {
 
   func::ReturnOp returnOp;
   for (Operation &op : entry.without_terminator()) {
+    if (llvm::isa<tensor::EmptyOp>(op))
+      continue; // linalg.matmul's destination-passing-style "outs" operand
+                // is a pure shape placeholder here -- there's no bufferization
+                // pass between this and the bytecode, so it never becomes a
+                // real buffer; the matmul case below allocates the real one.
+    // LAUNCH op_id 0 (MATMUL). linalg.matmul is "ins(A, B) outs(init)", so
+    // operand 2 (init) is that placeholder, never a real buffer -- the
+    // output buffer comes from allocating the result type instead.
+    if (auto matmul = llvm::dyn_cast<linalg::MatmulOp>(op)) {
+      Value a = matmul.getOperand(0);
+      Value b = matmul.getOperand(1);
+      auto aType = llvm::cast<RankedTensorType>(a.getType());
+      auto bType = llvm::cast<RankedTensorType>(b.getType());
+      if (aType.getRank() != 2 || bType.getRank() != 2)
+        die("tldr-export only supports rank-2 linalg.matmul operands");
+      int64_t m = aType.getDimSize(0);
+      int64_t k = aType.getDimSize(1);
+      if (bType.getDimSize(0) != k)
+        die("linalg.matmul operand shapes don't share a K dimension: " +
+            std::to_string(k) + " vs " + std::to_string(bType.getDimSize(0)));
+      int64_t n = bType.getDimSize(1);
+      int aBuffer = lookupBuffer(emitter, a);
+      int bBuffer = lookupBuffer(emitter, b);
+      int64_t outBytes = byteSizeOf(matmul.getResult(0).getType());
+      int outputBuffer = emitter.emitAlloc(outBytes);
+      emitter.emitLaunch("0 3 " + std::to_string(aBuffer) + " " +
+                          std::to_string(bBuffer) + " " +
+                          std::to_string(outputBuffer) + " 3 " +
+                          std::to_string(m) + " " + std::to_string(n) + " " +
+                          std::to_string(k));
+      emitter.bufferOf[matmul.getResult(0)] = outputBuffer;
+      continue;
+    }
     if (auto relu = llvm::dyn_cast<tldr::ReluOp>(op)) {
       int inputBuffer = lookupBuffer(emitter, relu.getInput());
       auto inputType = llvm::cast<RankedTensorType>(relu.getInput().getType());
@@ -186,7 +219,7 @@ int main(int argc, char **argv) {
       continue;
     }
     die("tldr-export does not lower op '" + op.getName().getStringRef().str() +
-        "' yet (only tldr.relu/tldr.softmax are wired up so far)");
+        "' yet (only linalg.matmul/tldr.relu/tldr.softmax are wired up so far)");
   }
   returnOp = llvm::cast<func::ReturnOp>(entry.getTerminator());
 
