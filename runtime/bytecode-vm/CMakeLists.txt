@@ -7,6 +7,8 @@
 #   - emunpu_test   : runs one hard-coded program (src/main_emunpu.cpp).
 #   - test_runner   : runs any bytecode file by name (src/test_runner.cpp),
 #                     used by the test folders.
+#   - unit_tests    : host-API and kernel tests (src/unit_tests.cpp).
+#   - llama_test    : the generated Llama steps (src/main_llama.cpp).
 #
 # OPTIONAL (only when you have a CUDA GPU):
 #   - vm_cuda       : the CUDA entry point + kernels. Off by default.
@@ -92,6 +94,15 @@ target_link_libraries(run_program PRIVATE vm_core_lib)
 # Run with: ./build/unit_tests
 add_executable(unit_tests src/unit_tests.cpp)
 target_link_libraries(unit_tests PRIVATE vm_core_lib)
+
+# The generated Llama forward pass. gen_bytecode.py writes both the bytecode
+# file and its data file into runtime/down-sized-llama3-explained/.
+#
+# The data file is read from the SAME FOLDER as the bytecode file, so pass a
+# path, not a bare name:
+#   ./build/llama_test ../down-sized-llama3-explained/llama_step5.txt
+add_executable(llama_test src/main_llama.cpp)
+target_link_libraries(llama_test PRIVATE vm_core_lib)
 
 # ----------------------------------------------------------------------------
 # CUDA backend -- OFF by default. This Mac has no CUDA toolchain, so we never

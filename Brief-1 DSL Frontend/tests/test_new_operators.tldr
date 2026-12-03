@@ -1,0 +1,17 @@
+main() -> [probs] {
+    logits : Tensor[f32, (8, 8)]
+    probs : Tensor[f32, (8, 8)]
+    for i in loop(8) {
+        for j in loop(8) {
+            logits[i, j] = 2.0
+            probs[i, j] = 0.0
+        }
+    }
+    probs = matmul(logits, probs)
+    probs = add(logits, probs)
+    probs = mul(logits, probs)
+    probs = silu(probs)
+    r = mha_attention(logits,probs,logits,r,6)
+    print(matmul(logits, probs))
+    return probs
+}

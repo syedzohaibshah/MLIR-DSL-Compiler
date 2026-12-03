@@ -157,12 +157,34 @@ void SemanticAnalyzer::analyze_stmt(const std::shared_ptr<ASTNode>& stmt) {
         }
         case ASTKind::ASSIGN: {
             auto node = std::static_pointer_cast<AssignNode>(stmt);
+            const bool variable_target =
+                node->target && node->target->kind() == ASTKind::VARIABLE;
+            const std::string name =
+                variable_target
+                    ? std::static_pointer_cast<VariableNode>(node->target)->name
+                    : std::string();
+            const bool augmented = node->op != "=";
+            const auto require_value = [&](const std::string& target_name) {
+                if (!augmented || target_name.empty()) return;
+                auto jt = symbol_table_.find(target_name);
+                if (jt == symbol_table_.end() || !jt->second.initialized) {
+                    warn("[Semantic Warning] '" + target_name + "' is used by '" +
+                         node->op + "' but holds no value at L" +
+                         std::to_string(node->sp.line) + ":" +
+                         std::to_string(node->sp.col));
+                }
+            };
+
+            // Resolve the value before introducing the target: a name used on
+            // the right-hand side of its own assignment is still undeclared.
+            analyze_expr(node->value);
+            if (node->target && !variable_target) analyze_expr(node->target);
+
             // A plain variable target introduces a new variable unless it
             // already exists; keep the existing declaration's TypeInfo (e.g. a
             // tensor buffer reassigned with a kernel result).
-            if (node->target && node->target->kind() == ASTKind::VARIABLE) {
-                const auto& name =
-                    std::static_pointer_cast<VariableNode>(node->target)->name;
+            if (variable_target) {
+                require_value(name);
                 if (symbol_table_.find(name) == symbol_table_.end()) {
                     symbol_table_[name] = TypeInfo{}; // implicit declaration
                 }
@@ -185,10 +207,24 @@ void SemanticAnalyzer::analyze_stmt(const std::shared_ptr<ASTNode>& stmt) {
                         info.const_value = value;
                     }
                 }
-            } else if (node->target) {
-                analyze_expr(node->target);
+            } else if (node->target && node->target->kind() == ASTKind::SUBSCRIPT) {
+                require_value(
+                    std::static_pointer_cast<SubscriptNode>(node->target)->value);
             }
-            analyze_expr(node->value);
+            // A plain assignment inherits the type of its value, so a variable
+            // holding a builtin result (y = relu(A)) is still a tensor when it
+            // is passed to the next builtin.
+            if (variable_target) {
+                const TypeInfo value_type = expr_type(node->value);
+                auto& info = symbol_table_[name];
+                if (value_type.is_tensor) {
+                    info.is_tensor = true;
+                    info.initialized = true;
+                    info.dtype = value_type.dtype;
+                    if (info.shape.empty()) info.shape = value_type.shape;
+                    info.const_value.reset();
+                }
+            }
             // The target now holds data (whole-tensor or element writes).
             mark_initialized(node->target);
             break;
@@ -400,35 +436,74 @@ void SemanticAnalyzer::mark_initialized(const std::shared_ptr<ASTNode>& target) 
 }
 
 bool SemanticAnalyzer::is_tensor_expr(const std::shared_ptr<ASTNode>& expr) {
-    if (!expr) return false;
+    return expr_type(expr).is_tensor; //added this since builtin calls did not recognize the assignment variable (y = relu(A))
+}
+
+TypeInfo SemanticAnalyzer::expr_type(const std::shared_ptr<ASTNode>& expr) {
+    TypeInfo ti;
+    if (!expr) return ti;
 
     switch (expr->kind()) {
         case ASTKind::VARIABLE: {
             auto node = std::static_pointer_cast<VariableNode>(expr);
             auto it = symbol_table_.find(node->name);
-            if (it != symbol_table_.end()) return it->second.is_tensor;
-            return false;
+            if (it != symbol_table_.end()) return it->second;
+            break;
         }
-        case ASTKind::SUBSCRIPT:
-            // Subscripting a tensor yields a scalar element, not a tensor.
-            return false;
+        case ASTKind::TENSOR_DECL: {
+            auto node = std::static_pointer_cast<TensorDeclNode>(expr);
+            ti.is_tensor = !node->shape.empty();
+            ti.dtype = node->dtype;
+            ti.shape = node->shape;
+            ti.initialized = node->init_value != nullptr;
+            break;
+        }
+        case ASTKind::BINARY_OP: {
+            auto node = std::static_pointer_cast<BinaryOpNode>(expr);
+            if (node->op == "==" || node->op == "!=" || node->op == "<" ||
+                node->op == ">" || node->op == "<=" || node->op == ">=") {
+                // Comparisons produce scalar results even for tensor operands.
+                break;
+            }
+            const TypeInfo lhs = expr_type(node->left);
+            const TypeInfo rhs = expr_type(node->right);
+            return lhs.is_tensor ? lhs : rhs;
+        }
+        case ASTKind::UNARY_OP: {
+            auto node = std::static_pointer_cast<UnaryOpNode>(expr);
+            return expr_type(node->operand);
+        }
+        //added this mainly to handle calls that return tensors
         case ASTKind::CUSTOM_OP: {
-            // Builtin tensor ops return tensors (see the registry).
-            const BuiltinOpSpec* spec = find_builtin_op(
-                std::static_pointer_cast<BuiltinCallNode>(expr)->op);
-            return spec ? spec->returns_tensor : true;
+            auto node = std::static_pointer_cast<BuiltinCallNode>(expr);
+            const BuiltinOpSpec* spec = find_builtin_op(node->op);
+            ti.is_tensor = spec ? spec->returns_tensor : true;
+            ti.initialized = ti.is_tensor;
+            for (const auto& arg : node->args) {
+                const TypeInfo arg_type = expr_type(arg);
+                if (arg_type.is_tensor) {
+                    ti.dtype = arg_type.dtype;
+                    ti.shape = arg_type.shape;
+                    break;
+                }
+            }
+            break;
         }
         case ASTKind::FUNC_CALL: {
             auto node = std::static_pointer_cast<FunctionCallNode>(expr);
             auto it = function_table_.find(node->name);
-            if (it != function_table_.end()) return it->second.returns_tensor;
-            return false;
+            ti.is_tensor = it != function_table_.end() && it->second.returns_tensor;
+            ti.initialized = ti.is_tensor;
+            break;
         }
-        case ASTKind::TENSOR_DECL:
-            return true;
+        case ASTKind::LIST:
+            ti.is_tensor = true;
+            ti.initialized = true;
+            break;
         default:
-            return false;
+            break;
     }
+    return ti;
 }
 
 void SemanticAnalyzer::check_tensor_init(const std::shared_ptr<TensorDeclNode>& node) {

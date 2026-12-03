@@ -34,4 +34,13 @@ CMAKE_EXPLAINED.md
 context.md
 midle-end_understanding.md
 
+<<<<<<< Updated upstream
 
+=======
+personal-doc/
+down-sized-llama3-explained/
+
+# Python build output (gen_bytecode.py, llama_plain.py)
+__pycache__/
+*.pyc
+>>>>>>> Stashed changes

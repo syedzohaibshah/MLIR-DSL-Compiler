@@ -1,0 +1,6 @@
+main() {
+ A : Tensor[f32,(4,4)] = [[0]*4]*4
+ y = relu(A)
+ z = relu(y)
+ w = relu(A + A)
+ return z }

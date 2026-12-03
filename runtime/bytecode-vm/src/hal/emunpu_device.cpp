@@ -93,9 +93,15 @@ static const ScalarSpec GEMM_OP_SCALARS[] = {
     {ScalarKind::FLOAT_BITS,0}, //beta
     };
 
-
+   static const ScalarSpec GATHER_OP_SCALARS[] = {
+    {ScalarKind::DIM,0}, //table_rows
+    {ScalarKind::DIM,0}, //count 
+    {ScalarKind::DIM,0}, //row_width
+    };
 
 ////////////// @brief A table of all available kernel signatures.
+
+
 static const KernelSignature KERNEL_TABLE[] = {
     {"MATMUL",     3, 3, MATMUL_SCALARS,     3},
     {"VEC_ADD",    3, 3, VEC_ADD_SCALARS,    1},
@@ -114,6 +120,7 @@ static const KernelSignature KERNEL_TABLE[] = {
     {"GEMM_OP",    3, 4, GEMM_OP_SCALARS, 5},     // op_id 12. M, K, N, transpose_b, fuse_relu
     {"LAYER_NORM", 2, 4, LAYER_NORM_OP_SCALARS, 3}, // op_id 13. rows, width, eps_bits
     {"LINEAR_OP",     3, 4, LINEAR_OP_SCALARS, 8},   // op_id 14. M, K, N, transpose_b, has_activation, kind, alpha_bits, beta_bits
+    {"GATHER_OP",     3, 3, GATHER_OP_SCALARS, 3},   // op_id 15. table_rows, count, row_width
 };
 
 static const int KERNEL_TABLE_SIZE = (int)(sizeof(KERNEL_TABLE) / sizeof(KERNEL_TABLE[0]));
@@ -393,6 +400,8 @@ if (elements > buffer_table[h].bytes / (int64_t)sizeof(float)) {
     }
     else if(op_id==14){
          return do_linear(num_buffers,scalars_start, buffer_start,args,line);
+    }else if(op_id==15){
+        return do_gather(num_buffers,scalars_start, buffer_start,args,line);
     }
     else {
         return makeError("unknown op_id", line);
@@ -910,6 +919,42 @@ act.beta = beta_f;
 
    }
 
+// The indicesbuffer is fp32 because ALLOC has no dtype yet.
+// The host must write whole numbers only.
+// P14 in issues.md tracks this. D2 removes it.
+Error emunpuDevice::do_gather(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line){
+
+    emunpu_tensor_id_t table = buffer_table[args[buffer_start+0]].real_id;
+    emunpu_tensor_id_t indices = buffer_table[args[buffer_start+1]].real_id;
+    emunpu_tensor_id_t c = buffer_table[args[buffer_start+2]].real_id;
+
+    uint32_t table_rows = args[scalars_start+0];
+    uint32_t count = args[scalars_start+1];
+    uint32_t width = args[scalars_start+2];
+
+    RETURN_IF_ERROR(requireElements(args[buffer_start+0], (int64_t)table_rows * width, "GATHER table", line));
+    RETURN_IF_ERROR(requireElements(args[buffer_start+1], (int64_t)count, "GATHER indices", line));
+    RETURN_IF_ERROR(requireElements(args[buffer_start+2], (int64_t)count * width, "GATHER output", line));
+
+
+   emunpu_status_t status = emunpu_gather(emu_device,
+                              nullptr, c,
+                               table,
+                               indices,  table_rows,
+                             count,  width);
+
+  if(status == EMUNPU_ERROR_OUT_OF_RANGE){
+     
+        return makeError("emunpu_gather failed: index out of range", line);
+  }
+   if(status != EMUNPU_OK){
+        return makeError("emunpu_gather failed", line); 
+    }
+
+    return ok();
+
+}
+   
 
 
 

@@ -1349,6 +1349,147 @@ static void test_linear_dims_exceed_buffer_rejected(){
     result(name, !e.ok, "LINEAR_OP with M=N=K=100 on 16-byte buffers was accepted");
 }
 
+// GATHER_OP (op_id 15): c[i] = table[indices[i]] for `count` rows of `width`.
+//
+// The index buffer is fp32 (ALLOC has no dtype yet -- patch P14). Indices are
+// written as ordinary float VALUES, (float)2, not floatBits(2). emunpu reads
+// each index with a numeric load, so 2.0f selects row 2. The bit-pattern form
+// would give a denormal and select row 0 -- the opposite of what is wanted.
+static void test_gather_plain_values(){
+    const char* name = "gather_plain_matches_cpu";
+    const int table_rows = 4, count = 3, width = 3;
+    float table[table_rows*width] = {
+        10, 11, 12,
+        20, 21, 22,
+        30, 31, 32,
+        40, 41, 42,
+    };
+    float indices[count] = {2, 0, 3};            // whole-number floats
+    float want[count*width];
+    for(int i = 0; i < count; i++){
+        int row = (int)indices[i];
+        for(int j = 0; j < width; j++) want[i*width+j] = table[row*width+j];
+    }
+
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 48 table\n.input 1 12 idx\n.output 0 36 c_out\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+    std::vector<opcode> prog = {
+        op("ALLOC",    {48},                                      1),   // table: 12 floats
+        op("ALLOC",    {12},                                      2),   // indices: 3 floats
+        op("ALLOC",    {36},                                      3),   // out: 9 floats
+        op("COPY_H2D", {0, 0, 48},                                4),
+        op("COPY_H2D", {1, 1, 12},                                5),
+        // op_id=15, n_buf=3 (table,indices,c), n_scalar=3 (table_rows,count,width)
+        op("LAUNCH",   {15, 3, 0, 1, 2, 3, table_rows, count, width}, 6),
+        op("COPY_D2H", {0, 2, 36},                                7),
+        op("FREE",     {0},                                       8),
+        op("FREE",     {1},                                       9),
+        op("FREE",     {2},                                      10),
+        op("EOF",      {},                                       11),
+    };
+    float got[count*width] = {0};
+    Error e = vm.setInput(0, table, sizeof(table));
+    if(e.ok) e = vm.setInput(1, indices, sizeof(indices));
+    if(e.ok) e = vm.execute(prog);
+    if(e.ok) e = vm.getOutput(0, got, sizeof(got));
+    if(!e.ok){ result(name, false, e.msg); return; }
+
+    std::string why;
+    result(name, sameFloats(got, want, count*width, why), why);
+}
+
+// The same row requested twice, plus a width of 1. Catches a kernel that
+// assumed every index is distinct, or that walked the table sequentially
+// instead of indexing into it.
+static void test_gather_repeated_index_values(){
+    const char* name = "gather_repeated_index_matches_cpu";
+    const int table_rows = 3, count = 4, width = 1;
+    float table[table_rows*width] = {7, 8, 9};
+    float indices[count] = {1, 1, 0, 1};
+    float want[count*width] = {8, 8, 7, 8};
+
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 12 table\n.input 1 16 idx\n.output 0 16 c_out\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+    std::vector<opcode> prog = {
+        op("ALLOC",    {12},                                      1),
+        op("ALLOC",    {16},                                      2),
+        op("ALLOC",    {16},                                      3),
+        op("COPY_H2D", {0, 0, 12},                                4),
+        op("COPY_H2D", {1, 1, 16},                                5),
+        op("LAUNCH",   {15, 3, 0, 1, 2, 3, table_rows, count, width}, 6),
+        op("COPY_D2H", {0, 2, 16},                                7),
+        op("FREE",     {0},                                       8),
+        op("FREE",     {1},                                       9),
+        op("FREE",     {2},                                      10),
+        op("EOF",      {},                                       11),
+    };
+    float got[count*width] = {0};
+    Error e = vm.setInput(0, table, sizeof(table));
+    if(e.ok) e = vm.setInput(1, indices, sizeof(indices));
+    if(e.ok) e = vm.execute(prog);
+    if(e.ok) e = vm.getOutput(0, got, sizeof(got));
+    if(!e.ok){ result(name, false, e.msg); return; }
+
+    std::string why;
+    result(name, sameFloats(got, want, count*width, why), why);
+}
+
+// Error path: an index of 9 against a 3-row table. emunpu returns
+// EMUNPU_ERROR_OUT_OF_RANGE, which do_gather maps to a message naming the
+// index. This is the one bad-value case the patch DOES catch; a non-integral
+// index (2.7f) is silently truncated and is not catchable without reading the
+// buffer back -- see P14 in issues.md.
+static void test_gather_index_out_of_range_rejected(){
+    const char* name = "gather_index_out_of_range_rejected";
+    const int table_rows = 3, count = 2, width = 2;
+    float table[table_rows*width] = {1, 2,  3, 4,  5, 6};
+    float indices[count] = {0, 9};               // 9 is not a row of a 3-row table
+
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 24 table\n.input 1 8 idx\n.output 0 16 c_out\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+    std::vector<opcode> prog = {
+        op("ALLOC",    {24},                                      1),
+        op("ALLOC",    {8},                                       2),
+        op("ALLOC",    {16},                                      3),
+        op("COPY_H2D", {0, 0, 24},                                4),
+        op("COPY_H2D", {1, 1, 8},                                 5),
+        op("LAUNCH",   {15, 3, 0, 1, 2, 3, table_rows, count, width}, 6),
+        op("EOF",      {},                                        7),
+    };
+    Error e = vm.setInput(0, table, sizeof(table));
+    if(e.ok) e = vm.setInput(1, indices, sizeof(indices));
+    if(e.ok) e = vm.execute(prog);
+    result(name, !e.ok, "GATHER with index 9 on a 3-row table was accepted");
+}
+
+// Error path: table_rows/count/width far larger than the buffers allocated.
+// requireElements must reject this before emunpu is called at all.
+static void test_gather_dims_exceed_buffer_rejected(){
+    const char* name = "gather_dims_exceed_buffer_rejected";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    DeviceHandle table, indices, c;
+    if(!npu.allocate(16, 1, table).ok || !npu.allocate(16, 1, indices).ok ||
+       !npu.allocate(16, 1, c).ok){
+        result(name, false, "could not allocate 16-byte buffers"); return;
+    }
+    // table_rows=100, count=100, width=100 on 4-float buffers.
+    Error e = npu.dispatch({15, 3, table, indices, c, 3, 100, 100, 100}, 1);
+    result(name, !e.ok, "GATHER with 100x100 dims on 16-byte buffers was accepted");
+}
+
 static void test_vec_add_values(){
     const char* name = "vec_add_matches_cpu";
     float a[4]    = {1, 2, 3, 4};
@@ -1680,6 +1821,10 @@ int main(){
     test_linear_plain_values();
     test_linear_bias_silu_values();
     test_linear_dims_exceed_buffer_rejected();
+    test_gather_plain_values();
+    test_gather_repeated_index_values();
+    test_gather_index_out_of_range_rejected();
+    test_gather_dims_exceed_buffer_rejected();
     test_vec_add_values();
     test_bias_add_values();
     test_rmsnorm_no_gamma_values();

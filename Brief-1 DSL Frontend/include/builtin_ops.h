@@ -34,7 +34,12 @@ inline const std::unordered_map<std::string, BuiltinOpSpec>& builtin_ops()
         {"softmax",       {"softmax",       2, {BuiltinArgType::TENSOR, BuiltinArgType::SCALAR}, true}},
         {"embedding",     {"embedding",     2, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR}, true}},
         {"layernorm",     {"layernorm",     4, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR, BuiltinArgType::TENSOR, BuiltinArgType::SCALAR}, true}},
-        {"mha_attention", {"mha_attention", 3, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR, BuiltinArgType::TENSOR}, true}},
+        {"mha_attention", {"mha_attention", 5, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR, BuiltinArgType::TENSOR, BuiltinArgType::SCALAR, BuiltinArgType::SCALAR}, true}},
+        {"matmul",       {"matmul",       2, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR}, true}},
+        {"rmsnorm", {"rmsnorm", 3, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR, BuiltinArgType::SCALAR},true}},
+        {"add",       {"add",       2, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR}, true}},
+        {"mul",       {"mul",       2, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR}, true}},
+        {"silu",       {"silu",       1, {BuiltinArgType::TENSOR}, true}}
     };
     return ops;
 }

@@ -16,7 +16,7 @@ public:
     explicit SemanticError(const std::string& msg) : std::runtime_error(msg) {}
 };
 
-// Symbol table for variables and parameters of a single function scope.
+// Using this to resolve the errors in builtin calls arguments list.
 struct TypeInfo {
     bool is_tensor = false;
     bool is_param = false;
@@ -87,6 +87,7 @@ private:
     void resolve_var(const std::string& name, int line, int col);
     void resolve_call(const std::string& name, size_t argc, int line, int col);
     bool is_tensor_expr(const std::shared_ptr<ASTNode>& expr);
+    TypeInfo expr_type(const std::shared_ptr<ASTNode>& expr);
     bool tensor_is_empty(const std::shared_ptr<ASTNode>& expr);
     bool is_uninitialized_tensor(const std::shared_ptr<ASTNode>& expr);
     void mark_initialized(const std::shared_ptr<ASTNode>& target);
