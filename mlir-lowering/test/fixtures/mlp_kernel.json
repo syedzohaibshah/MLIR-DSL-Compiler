@@ -1,0 +1,226 @@
+{
+    "body": [
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 8,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 8,
+                "name": "H"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 16,
+                        "kind": "Variable",
+                        "line": 8,
+                        "name": "A"
+                    },
+                    {
+                        "col": 19,
+                        "kind": "Variable",
+                        "line": 8,
+                        "name": "W"
+                    }
+                ],
+                "col": 9,
+                "kind": "BuiltinCall",
+                "line": 8,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 9,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 9,
+                "name": "H2"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 14,
+                        "kind": "Variable",
+                        "line": 9,
+                        "name": "H"
+                    },
+                    {
+                        "col": 17,
+                        "kind": "Variable",
+                        "line": 9,
+                        "name": "Bias"
+                    }
+                ],
+                "col": 10,
+                "kind": "BuiltinCall",
+                "line": 9,
+                "op": "add"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 10,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 10,
+                "name": "H3"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 14,
+                        "kind": "Variable",
+                        "line": 10,
+                        "name": "H2"
+                    },
+                    {
+                        "col": 18,
+                        "kind": "Variable",
+                        "line": 10,
+                        "name": "H2"
+                    }
+                ],
+                "col": 10,
+                "kind": "BuiltinCall",
+                "line": 10,
+                "op": "mul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 11,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 11,
+                "name": "H4"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 15,
+                        "kind": "Variable",
+                        "line": 11,
+                        "name": "H3"
+                    }
+                ],
+                "col": 10,
+                "kind": "BuiltinCall",
+                "line": 11,
+                "op": "silu"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 12,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 12,
+                "name": "Out"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 19,
+                        "kind": "Variable",
+                        "line": 12,
+                        "name": "H4"
+                    },
+                    {
+                        "col": 23,
+                        "kind": "Variable",
+                        "line": 12,
+                        "name": "Gamma"
+                    },
+                    {
+                        "col": 30,
+                        "kind": "Constant",
+                        "line": 12,
+                        "value": 1e-05
+                    }
+                ],
+                "col": 11,
+                "kind": "BuiltinCall",
+                "line": 12,
+                "op": "rmsnorm"
+            }
+        }
+    ],
+    "col": 1,
+    "funcname": "mlp_kernel",
+    "line": 1,
+    "params": [
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 2,
+            "name": "A",
+            "shape": [
+                4,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 3,
+            "name": "W",
+            "shape": [
+                8,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 4,
+            "name": "Bias",
+            "shape": [
+                4,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 5,
+            "name": "Gamma",
+            "shape": [
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 6,
+            "name": "Out",
+            "shape": [
+                4,
+                8
+            ]
+        }
+    ],
+    "returns": [
+        "Out"
+    ]
+}

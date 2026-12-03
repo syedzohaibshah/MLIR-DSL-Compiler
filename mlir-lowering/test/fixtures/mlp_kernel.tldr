@@ -1,0 +1,13 @@
+mlp_kernel(
+    A : Tensor[f32, (4, 8)],
+    W : Tensor[f32, (8, 8)],
+    Bias : Tensor[f32, (4, 8)],
+    Gamma : Tensor[f32, (8,)],
+    Out : Tensor[f32, (4, 8)]
+) -> [Out] {
+    H = matmul(A, W)
+    H2 = add(H, Bias)
+    H3 = mul(H2, H2)
+    H4 = silu(H3)
+    Out = rmsnorm(H4, Gamma, 0.00001)
+}

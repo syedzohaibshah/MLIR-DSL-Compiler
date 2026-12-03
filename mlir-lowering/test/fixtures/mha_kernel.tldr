@@ -1,0 +1,8 @@
+mha_kernel(
+    Q : Tensor[f32, (3, 4)],
+    K : Tensor[f32, (3, 4)],
+    V : Tensor[f32, (3, 4)],
+    Out : Tensor[f32, (3, 4)]
+) -> [Out] {
+    Out = mha_attention(Q, K, V, 1, 1)
+}

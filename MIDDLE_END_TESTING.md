@@ -175,13 +175,78 @@ Same four steps, same tools. What differs:
   shift-invariant and row 1 is row 0 shifted by a constant (+4) -- not a
   bug.
 
+## Testing matmul, add, mul, silu and rmsnorm together
+
+`mlp_kernel.tldr` chains all five through the real frontend in one straight-line
+function: `H = matmul(A, W); H2 = add(H, Bias); H3 = mul(H2, H2); H4 = silu(H3);
+Out = rmsnorm(H4, Gamma, 1e-5)`. Same four commands as above. `matmul` builds
+`linalg.matmul` (reused directly, same as `smoke.mlir`); `add`/`mul` build
+`arith.addf`/`arith.mulf` (also reused directly -- there is no tldr op for
+either); `silu` and `rmsnorm` build `tldr.silu`/`tldr.rmsnorm`, which lower to
+LAUNCH op_id 7 (ACTIVATION, kind=SILU) and op_id 4 (RMS_NORM) respectively.
+Verified against an independent pure-Python recomputation of the same chain
+over `run_program`'s deterministic input values -- matches to every printed
+digit.
+
+## Testing embedding (GATHER_OP)
+
+`embedding_kernel.tldr` is `Out = embedding(Ids, Table)`. The DSL's argument
+order is `(ids, weights)`; `tldr.gather`'s is `(table, indices)` -- the
+opposite, matching GATHER_OP's own buffer order -- so `tldr-import` swaps them
+at the call site.
+
+`run_program` cannot test this one directly: its deterministic generator
+(`value[i] = i - N/2`, true division) produces at least one negative value for
+any input slot with more than one element, and emunpu's gather kernel rejects
+a negative index outright (checked on the raw float, before any truncation --
+see `emunpu_core_gather` in `emunpu-sim/src/core.c`). A length-1 `Ids` still
+generates `-0.5`. This was verified instead with a one-off harness that sets
+an explicit valid index (not committed -- it was scratch, built against
+`libvm_core_lib.a` directly): index `2` into a hand-filled 4x4 table correctly
+returned table row 2.
+
+## Testing mha_attention
+
+`mha_kernel.tldr` is `Out = mha_attention(Q, K, V, 1, 1)` -- the DSL's 5-arg
+form (`num_heads`, then `causal` as 0/1). There is no fused attention kernel on
+emunpu, so `tldr.mha_attention` expands in `tldr-export` into the same
+sequence the proven Llama reference program
+(`down-sized-llama3/llama3_bytecode.txt`) uses:
+
+1. `Q . Kt`, via GEMM_OP (op_id 12) with `transpose_b=1` -- K's buffer (stored
+   as `[seq, hidden]`, same as Q) is never physically transposed.
+2. Scale by `1/sqrt(hidden)`, via VECTOR_OP (op_id 8, kind=MUL) with
+   `bcast_period=1` against a 1-element buffer. There is no LAUNCH scalar form
+   of "multiply by a constant" -- the scale has to live in a device buffer --
+   so this introduces a new input slot (`attn<N>_scale`) the host must fill,
+   the same way the reference program's `inv` slot does.
+3. If `causal`, add a precomputed mask, via VEC_ADD (op_id 1) against another
+   new input slot (`attn<N>_mask`, shape `[seq, seq]`). Skipped entirely when
+   `causal` is false -- one fewer input slot, one fewer LAUNCH line.
+4. Softmax over each row (op_id 5).
+5. `probs . V`, via plain MATMUL (op_id 0) -- no transpose needed here.
+
+`num_heads` must be `1`. A real multi-head attention needs a different slice
+of Q/K/V per head, which needs a buffer-slice/offset primitive the runtime
+does not have (the same root gap RoPE is blocked on -- see
+`bytecode-contract.md` §5). `tldr-export` dies with a named error for any
+other `num_heads` rather than silently computing single-head attention under
+a multi-head label.
+
+Verified against an independent pure-Python recomputation of the same five
+steps over `run_program`'s deterministic input values (including the
+synthetic scale/mask slots) -- matches to every printed digit, for both
+`causal=1` and `causal=0`.
+
 ## Writing your own test case
 
-Write any `.tldr` file using only `relu` or `softmax` (these are the only
-two operators wired up end to end so far -- anything else makes
-`tldr-import` or `tldr-export` exit with a specific, named error instead of
-guessing), then run the same four commands against it. `run_program` has no
-way to supply custom input values from the command line; to try specific
-numbers, either pick a tensor shape that produces the values you want from
-the `i - N/2` formula, or hand-edit the generated `.bc.txt` file (it is
-plain text) before running it.
+Write any `.tldr` file using `relu`, `softmax`, `silu`, `rmsnorm`, `add`,
+`mul`, `matmul`, `embedding` or `mha_attention` (these are the only operators
+wired up end to end so far -- anything else makes `tldr-import` or
+`tldr-export` exit with a specific, named error instead of guessing), then run
+the same four commands against it. `run_program` has no way to supply custom
+input values from the command line; to try specific numbers, either pick a
+tensor shape that produces the values you want from the `i - N/2` formula, or
+hand-edit the generated `.bc.txt` file (it is plain text) before running it --
+except for gather's indices, which are generated at run time and cannot be
+fixed this way; see above.

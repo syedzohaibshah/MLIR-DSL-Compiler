@@ -33,3 +33,34 @@ LogicalResult RmsNormOp::verify() {
   }
   return success();
 }
+
+LogicalResult GatherOp::verify() {
+  auto tableType = llvm::cast<RankedTensorType>(getTable().getType());
+  auto indicesType = llvm::cast<RankedTensorType>(getIndices().getType());
+  auto resultType = llvm::cast<RankedTensorType>(getResult().getType());
+  if (tableType.getRank() != 2)
+    return emitOpError("table must be a rank-2 tensor; got rank ")
+           << tableType.getRank();
+  if (indicesType.getRank() != 1)
+    return emitOpError("indices must be a rank-1 tensor; got rank ")
+           << indicesType.getRank();
+  if (resultType.getRank() != 2 ||
+      resultType.getDimSize(0) != indicesType.getDimSize(0) ||
+      resultType.getDimSize(1) != tableType.getDimSize(1))
+    return emitOpError("result must be ")
+           << indicesType.getDimSize(0) << "x" << tableType.getDimSize(1)
+           << "; got " << resultType;
+  return success();
+}
+
+LogicalResult MhaAttentionOp::verify() {
+  // AllTypesMatch already guarantees query/key/value/result share a type;
+  // only the rank is this op's own rule to check.
+  auto qType = llvm::cast<RankedTensorType>(getQuery().getType());
+  if (qType.getRank() != 2)
+    return emitOpError("expects rank-2 query/key/value tensors; got rank ")
+           << qType.getRank();
+  if (static_cast<int64_t>(getNumHeads()) < 1)
+    return emitOpError("num_heads must be at least 1");
+  return success();
+}

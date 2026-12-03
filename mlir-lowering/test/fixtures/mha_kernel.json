@@ -1,0 +1,106 @@
+{
+    "body": [
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 7,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 7,
+                "name": "Out"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 25,
+                        "kind": "Variable",
+                        "line": 7,
+                        "name": "Q"
+                    },
+                    {
+                        "col": 28,
+                        "kind": "Variable",
+                        "line": 7,
+                        "name": "K"
+                    },
+                    {
+                        "col": 31,
+                        "kind": "Variable",
+                        "line": 7,
+                        "name": "V"
+                    },
+                    {
+                        "col": 34,
+                        "kind": "Constant",
+                        "line": 7,
+                        "value": 1
+                    },
+                    {
+                        "col": 37,
+                        "kind": "Constant",
+                        "line": 7,
+                        "value": 1
+                    }
+                ],
+                "col": 11,
+                "kind": "BuiltinCall",
+                "line": 7,
+                "op": "mha_attention"
+            }
+        }
+    ],
+    "col": 1,
+    "funcname": "mha_kernel",
+    "line": 1,
+    "params": [
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 2,
+            "name": "Q",
+            "shape": [
+                3,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 3,
+            "name": "K",
+            "shape": [
+                3,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 4,
+            "name": "V",
+            "shape": [
+                3,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 5,
+            "name": "Out",
+            "shape": [
+                3,
+                4
+            ]
+        }
+    ],
+    "returns": [
+        "Out"
+    ]
+}
