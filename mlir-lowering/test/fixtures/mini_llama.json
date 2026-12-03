@@ -1,0 +1,1771 @@
+{
+    "body": [
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 33,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 33,
+                "name": "L0_Xn"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 33,
+                        "name": "X"
+                    },
+                    {
+                        "col": 24,
+                        "kind": "Variable",
+                        "line": 33,
+                        "name": "L0_AttnNorm"
+                    },
+                    {
+                        "col": 37,
+                        "kind": "Constant",
+                        "line": 33,
+                        "value": 1e-05
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 33,
+                "op": "rmsnorm"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 34,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 34,
+                "name": "L0_Q0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 34,
+                        "name": "L0_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 34,
+                        "name": "L0_Wq0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 34,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 35,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 35,
+                "name": "L0_K0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 35,
+                        "name": "L0_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 35,
+                        "name": "L0_Wk0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 35,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 36,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 36,
+                "name": "L0_V0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 36,
+                        "name": "L0_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 36,
+                        "name": "L0_Wv0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 36,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 37,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 37,
+                "name": "L0_Q1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 37,
+                        "name": "L0_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 37,
+                        "name": "L0_Wq1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 37,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 38,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 38,
+                "name": "L0_K1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 38,
+                        "name": "L0_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 38,
+                        "name": "L0_Wk1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 38,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 39,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 39,
+                "name": "L0_V1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 39,
+                        "name": "L0_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 39,
+                        "name": "L0_Wv1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 39,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 40,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 40,
+                "name": "L0_H0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 40,
+                        "name": "L0_Q0"
+                    },
+                    {
+                        "col": 34,
+                        "kind": "Variable",
+                        "line": 40,
+                        "name": "L0_K0"
+                    },
+                    {
+                        "col": 41,
+                        "kind": "Variable",
+                        "line": 40,
+                        "name": "L0_V0"
+                    },
+                    {
+                        "col": 48,
+                        "kind": "Constant",
+                        "line": 40,
+                        "value": 1
+                    },
+                    {
+                        "col": 51,
+                        "kind": "Constant",
+                        "line": 40,
+                        "value": 1
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 40,
+                "op": "mha_attention"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 41,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 41,
+                "name": "L0_H1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 41,
+                        "name": "L0_Q1"
+                    },
+                    {
+                        "col": 34,
+                        "kind": "Variable",
+                        "line": 41,
+                        "name": "L0_K1"
+                    },
+                    {
+                        "col": 41,
+                        "kind": "Variable",
+                        "line": 41,
+                        "name": "L0_V1"
+                    },
+                    {
+                        "col": 48,
+                        "kind": "Constant",
+                        "line": 41,
+                        "value": 1
+                    },
+                    {
+                        "col": 51,
+                        "kind": "Constant",
+                        "line": 41,
+                        "value": 1
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 41,
+                "op": "mha_attention"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 42,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 42,
+                "name": "L0_O0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 42,
+                        "name": "L0_H0"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 42,
+                        "name": "L0_Wo0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 42,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 43,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 43,
+                "name": "L0_O1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 43,
+                        "name": "L0_H1"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 43,
+                        "name": "L0_Wo1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 43,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 44,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 44,
+                "name": "L0_AttnOut"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 22,
+                        "kind": "Variable",
+                        "line": 44,
+                        "name": "L0_O0"
+                    },
+                    {
+                        "col": 29,
+                        "kind": "Variable",
+                        "line": 44,
+                        "name": "L0_O1"
+                    }
+                ],
+                "col": 18,
+                "kind": "BuiltinCall",
+                "line": 44,
+                "op": "add"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 45,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 45,
+                "name": "L0_Resid1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 45,
+                        "name": "X"
+                    },
+                    {
+                        "col": 24,
+                        "kind": "Variable",
+                        "line": 45,
+                        "name": "L0_AttnOut"
+                    }
+                ],
+                "col": 17,
+                "kind": "BuiltinCall",
+                "line": 45,
+                "op": "add"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 46,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 46,
+                "name": "L0_Xn2"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 22,
+                        "kind": "Variable",
+                        "line": 46,
+                        "name": "L0_Resid1"
+                    },
+                    {
+                        "col": 33,
+                        "kind": "Variable",
+                        "line": 46,
+                        "name": "L0_FfnNorm"
+                    },
+                    {
+                        "col": 45,
+                        "kind": "Constant",
+                        "line": 46,
+                        "value": 1e-05
+                    }
+                ],
+                "col": 14,
+                "kind": "BuiltinCall",
+                "line": 46,
+                "op": "rmsnorm"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 47,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 47,
+                "name": "L0_Gate"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 22,
+                        "kind": "Variable",
+                        "line": 47,
+                        "name": "L0_Xn2"
+                    },
+                    {
+                        "col": 30,
+                        "kind": "Variable",
+                        "line": 47,
+                        "name": "L0_W1"
+                    }
+                ],
+                "col": 15,
+                "kind": "BuiltinCall",
+                "line": 47,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 48,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 48,
+                "name": "L0_Up"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 48,
+                        "name": "L0_Xn2"
+                    },
+                    {
+                        "col": 28,
+                        "kind": "Variable",
+                        "line": 48,
+                        "name": "L0_W3"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 48,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 49,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 49,
+                "name": "L0_GateAct"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 23,
+                        "kind": "Variable",
+                        "line": 49,
+                        "name": "L0_Gate"
+                    }
+                ],
+                "col": 18,
+                "kind": "BuiltinCall",
+                "line": 49,
+                "op": "silu"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 50,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 50,
+                "name": "L0_FfnMid"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 50,
+                        "name": "L0_GateAct"
+                    },
+                    {
+                        "col": 33,
+                        "kind": "Variable",
+                        "line": 50,
+                        "name": "L0_Up"
+                    }
+                ],
+                "col": 17,
+                "kind": "BuiltinCall",
+                "line": 50,
+                "op": "mul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 51,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 51,
+                "name": "L0_FfnOut"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 24,
+                        "kind": "Variable",
+                        "line": 51,
+                        "name": "L0_FfnMid"
+                    },
+                    {
+                        "col": 35,
+                        "kind": "Variable",
+                        "line": 51,
+                        "name": "L0_W2"
+                    }
+                ],
+                "col": 17,
+                "kind": "BuiltinCall",
+                "line": 51,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 52,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 52,
+                "name": "L0_Out"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 18,
+                        "kind": "Variable",
+                        "line": 52,
+                        "name": "L0_Resid1"
+                    },
+                    {
+                        "col": 29,
+                        "kind": "Variable",
+                        "line": 52,
+                        "name": "L0_FfnOut"
+                    }
+                ],
+                "col": 14,
+                "kind": "BuiltinCall",
+                "line": 52,
+                "op": "add"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 54,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 54,
+                "name": "L1_Xn"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 54,
+                        "name": "L0_Out"
+                    },
+                    {
+                        "col": 29,
+                        "kind": "Variable",
+                        "line": 54,
+                        "name": "L1_AttnNorm"
+                    },
+                    {
+                        "col": 42,
+                        "kind": "Constant",
+                        "line": 54,
+                        "value": 1e-05
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 54,
+                "op": "rmsnorm"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 55,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 55,
+                "name": "L1_Q0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 55,
+                        "name": "L1_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 55,
+                        "name": "L1_Wq0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 55,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 56,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 56,
+                "name": "L1_K0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 56,
+                        "name": "L1_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 56,
+                        "name": "L1_Wk0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 56,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 57,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 57,
+                "name": "L1_V0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 57,
+                        "name": "L1_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 57,
+                        "name": "L1_Wv0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 57,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 58,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 58,
+                "name": "L1_Q1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 58,
+                        "name": "L1_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 58,
+                        "name": "L1_Wq1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 58,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 59,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 59,
+                "name": "L1_K1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 59,
+                        "name": "L1_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 59,
+                        "name": "L1_Wk1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 59,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 60,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 60,
+                "name": "L1_V1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 60,
+                        "name": "L1_Xn"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 60,
+                        "name": "L1_Wv1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 60,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 61,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 61,
+                "name": "L1_H0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 61,
+                        "name": "L1_Q0"
+                    },
+                    {
+                        "col": 34,
+                        "kind": "Variable",
+                        "line": 61,
+                        "name": "L1_K0"
+                    },
+                    {
+                        "col": 41,
+                        "kind": "Variable",
+                        "line": 61,
+                        "name": "L1_V0"
+                    },
+                    {
+                        "col": 48,
+                        "kind": "Constant",
+                        "line": 61,
+                        "value": 1
+                    },
+                    {
+                        "col": 51,
+                        "kind": "Constant",
+                        "line": 61,
+                        "value": 1
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 61,
+                "op": "mha_attention"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 62,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 62,
+                "name": "L1_H1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 62,
+                        "name": "L1_Q1"
+                    },
+                    {
+                        "col": 34,
+                        "kind": "Variable",
+                        "line": 62,
+                        "name": "L1_K1"
+                    },
+                    {
+                        "col": 41,
+                        "kind": "Variable",
+                        "line": 62,
+                        "name": "L1_V1"
+                    },
+                    {
+                        "col": 48,
+                        "kind": "Constant",
+                        "line": 62,
+                        "value": 1
+                    },
+                    {
+                        "col": 51,
+                        "kind": "Constant",
+                        "line": 62,
+                        "value": 1
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 62,
+                "op": "mha_attention"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 63,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 63,
+                "name": "L1_O0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 63,
+                        "name": "L1_H0"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 63,
+                        "name": "L1_Wo0"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 63,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 64,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 64,
+                "name": "L1_O1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 64,
+                        "name": "L1_H1"
+                    },
+                    {
+                        "col": 27,
+                        "kind": "Variable",
+                        "line": 64,
+                        "name": "L1_Wo1"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 64,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 65,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 65,
+                "name": "L1_AttnOut"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 22,
+                        "kind": "Variable",
+                        "line": 65,
+                        "name": "L1_O0"
+                    },
+                    {
+                        "col": 29,
+                        "kind": "Variable",
+                        "line": 65,
+                        "name": "L1_O1"
+                    }
+                ],
+                "col": 18,
+                "kind": "BuiltinCall",
+                "line": 65,
+                "op": "add"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 66,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 66,
+                "name": "L1_Resid1"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 66,
+                        "name": "L0_Out"
+                    },
+                    {
+                        "col": 29,
+                        "kind": "Variable",
+                        "line": 66,
+                        "name": "L1_AttnOut"
+                    }
+                ],
+                "col": 17,
+                "kind": "BuiltinCall",
+                "line": 66,
+                "op": "add"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 67,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 67,
+                "name": "L1_Xn2"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 22,
+                        "kind": "Variable",
+                        "line": 67,
+                        "name": "L1_Resid1"
+                    },
+                    {
+                        "col": 33,
+                        "kind": "Variable",
+                        "line": 67,
+                        "name": "L1_FfnNorm"
+                    },
+                    {
+                        "col": 45,
+                        "kind": "Constant",
+                        "line": 67,
+                        "value": 1e-05
+                    }
+                ],
+                "col": 14,
+                "kind": "BuiltinCall",
+                "line": 67,
+                "op": "rmsnorm"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 68,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 68,
+                "name": "L1_Gate"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 22,
+                        "kind": "Variable",
+                        "line": 68,
+                        "name": "L1_Xn2"
+                    },
+                    {
+                        "col": 30,
+                        "kind": "Variable",
+                        "line": 68,
+                        "name": "L1_W1"
+                    }
+                ],
+                "col": 15,
+                "kind": "BuiltinCall",
+                "line": 68,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 69,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 69,
+                "name": "L1_Up"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 20,
+                        "kind": "Variable",
+                        "line": 69,
+                        "name": "L1_Xn2"
+                    },
+                    {
+                        "col": 28,
+                        "kind": "Variable",
+                        "line": 69,
+                        "name": "L1_W3"
+                    }
+                ],
+                "col": 13,
+                "kind": "BuiltinCall",
+                "line": 69,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 70,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 70,
+                "name": "L1_GateAct"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 23,
+                        "kind": "Variable",
+                        "line": 70,
+                        "name": "L1_Gate"
+                    }
+                ],
+                "col": 18,
+                "kind": "BuiltinCall",
+                "line": 70,
+                "op": "silu"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 71,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 71,
+                "name": "L1_FfnMid"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 71,
+                        "name": "L1_GateAct"
+                    },
+                    {
+                        "col": 33,
+                        "kind": "Variable",
+                        "line": 71,
+                        "name": "L1_Up"
+                    }
+                ],
+                "col": 17,
+                "kind": "BuiltinCall",
+                "line": 71,
+                "op": "mul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 72,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 72,
+                "name": "L1_FfnOut"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 24,
+                        "kind": "Variable",
+                        "line": 72,
+                        "name": "L1_FfnMid"
+                    },
+                    {
+                        "col": 35,
+                        "kind": "Variable",
+                        "line": 72,
+                        "name": "L1_W2"
+                    }
+                ],
+                "col": 17,
+                "kind": "BuiltinCall",
+                "line": 72,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 73,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 73,
+                "name": "L1_Out"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 18,
+                        "kind": "Variable",
+                        "line": 73,
+                        "name": "L1_Resid1"
+                    },
+                    {
+                        "col": 29,
+                        "kind": "Variable",
+                        "line": 73,
+                        "name": "L1_FfnOut"
+                    }
+                ],
+                "col": 14,
+                "kind": "BuiltinCall",
+                "line": 73,
+                "op": "add"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 75,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 75,
+                "name": "FinalXn"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 23,
+                        "kind": "Variable",
+                        "line": 75,
+                        "name": "L1_Out"
+                    },
+                    {
+                        "col": 31,
+                        "kind": "Variable",
+                        "line": 75,
+                        "name": "FinalNorm"
+                    },
+                    {
+                        "col": 42,
+                        "kind": "Constant",
+                        "line": 75,
+                        "value": 1e-05
+                    }
+                ],
+                "col": 15,
+                "kind": "BuiltinCall",
+                "line": 75,
+                "op": "rmsnorm"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 76,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 76,
+                "name": "Logits"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 76,
+                        "name": "FinalXn"
+                    },
+                    {
+                        "col": 30,
+                        "kind": "Variable",
+                        "line": 76,
+                        "name": "OutputProj"
+                    }
+                ],
+                "col": 14,
+                "kind": "BuiltinCall",
+                "line": 76,
+                "op": "matmul"
+            }
+        }
+    ],
+    "col": 1,
+    "funcname": "mini_llama",
+    "line": 1,
+    "params": [
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 2,
+            "name": "X",
+            "shape": [
+                3,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 3,
+            "name": "L0_Wq0",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 4,
+            "name": "L0_Wk0",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 5,
+            "name": "L0_Wv0",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 6,
+            "name": "L0_Wq1",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 7,
+            "name": "L0_Wk1",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 8,
+            "name": "L0_Wv1",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 9,
+            "name": "L0_Wo0",
+            "shape": [
+                4,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 10,
+            "name": "L0_Wo1",
+            "shape": [
+                4,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 11,
+            "name": "L0_AttnNorm",
+            "shape": [
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 12,
+            "name": "L0_FfnNorm",
+            "shape": [
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 13,
+            "name": "L0_W1",
+            "shape": [
+                8,
+                16
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 14,
+            "name": "L0_W3",
+            "shape": [
+                8,
+                16
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 15,
+            "name": "L0_W2",
+            "shape": [
+                16,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 16,
+            "name": "L1_Wq0",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 17,
+            "name": "L1_Wk0",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 18,
+            "name": "L1_Wv0",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 19,
+            "name": "L1_Wq1",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 20,
+            "name": "L1_Wk1",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 21,
+            "name": "L1_Wv1",
+            "shape": [
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 22,
+            "name": "L1_Wo0",
+            "shape": [
+                4,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 23,
+            "name": "L1_Wo1",
+            "shape": [
+                4,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 24,
+            "name": "L1_AttnNorm",
+            "shape": [
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 25,
+            "name": "L1_FfnNorm",
+            "shape": [
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 26,
+            "name": "L1_W1",
+            "shape": [
+                8,
+                16
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 27,
+            "name": "L1_W3",
+            "shape": [
+                8,
+                16
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 28,
+            "name": "L1_W2",
+            "shape": [
+                16,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 29,
+            "name": "FinalNorm",
+            "shape": [
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 30,
+            "name": "OutputProj",
+            "shape": [
+                8,
+                16
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 31,
+            "name": "Logits",
+            "shape": [
+                3,
+                16
+            ]
+        }
+    ],
+    "returns": [
+        "Logits"
+    ]
+}

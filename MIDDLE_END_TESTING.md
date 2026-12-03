@@ -238,6 +238,46 @@ steps over `run_program`'s deterministic input values (including the
 synthetic scale/mask slots) -- matches to every printed digit, for both
 `causal=1` and `causal=0`.
 
+## Testing the whole thing: a 2-layer downsized Llama-3 forward pass
+
+`mini_llama.tldr` is the capstone: the full pipeline run once on the actual
+downsized Llama-3 configuration runtime proved in its own hand-written
+reference program (`down-sized-llama3/llama3_bytecode.txt`) -- hidden=8, 2
+layers, 2 heads, head_dim=4, ffn_dim=16, vocab=16, seq_len=3, causal, no RoPE,
+no KV cache. 30 parameters, 42 straight-line statements, no DSL loops (each
+layer is hand-unrolled -- `tldr-import` has no loop-import yet).
+
+Each layer is the standard pre-norm block: `rmsnorm -> per-head Q/K/V
+projections -> per-head mha_attention -> per-head output projection -> sum
+the heads (there is no concat op; summing each head's own output-projection
+slice is mathematically identical, and is what the proven reference program's
+"head joining" VEC_ADD calls do too) -> residual add -> rmsnorm -> SwiGLU FFN
+(gate/up projections, silu(gate)*up, down projection) -> residual add`. Two of
+those, then a final `rmsnorm` and one more `matmul` to project into
+vocab-sized logits.
+
+There is no `embedding`/gather step: `X` is fed in already embedded (the
+toy-scale design call made earlier -- token-to-vector lookup is a trivial
+host-side array index, not worth a device kernel for a single forward pass).
+`embedding` itself is still proven separately, above.
+
+```bash
+./tldr_compiler mlir-lowering/test/fixtures/mini_llama.tldr --json
+./tldr-import mlir-lowering/test/fixtures/mini_llama.json | ./tldr-export /dev/stdin > mini_llama.bc.txt
+./run_program mini_llama.bc.txt
+```
+
+This produces 37 input slots (29 named weights/activations/norms + 8 synthetic
+`attn<N>_scale`/`attn<N>_mask` slots, one pair per `mha_attention` call) and
+one `Logits` output (3 rows of 16 vocab logits).
+
+Verified by writing a from-scratch Python interpreter of the bytecode
+contract (MATMUL, VEC_ADD, RMS_NORM, SOFTMAX, ACTIVATION/SiLU, VECTOR_OP/MUL,
+GEMM_OP with `transpose_b`), built from this document's own spec rather than
+copied from the runtime's source, then replaying the generated `.bc.txt`
+against the same deterministic `run_program` inputs -- matches the real VM's
+output to every printed digit across all 48 logits.
+
 ## Writing your own test case
 
 Write any `.tldr` file using `relu`, `softmax`, `silu`, `rmsnorm`, `add`,
