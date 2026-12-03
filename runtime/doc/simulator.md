@@ -455,7 +455,117 @@ explicitly out of scope for this FYP.
 
 ---
 
-## 7. References
+## 8. Tiling: two kinds, not one
+
+The word "tiling" refers to two different things in this project, decided by two different
+parties. Mixing them up is a common confusion, so this section keeps them apart with one worked
+example each.
+
+### 8.1 Compiler-decided tiling (the blob format, `emunpu_matmul_scheduled`)
+
+This is the kind described in §3.3 and §2.2: the **compiler** computes the full 16×16×16 tile
+grid ahead of time — which core runs each tile, each tile's M/N/K origin and extent, whether it
+accumulates or writes back — and bakes that schedule into the binary as an array of
+`emunpu_gemm_tile_t` records (`emunpu-sim/include/emunpu/scheduler.h:63-69`):
+
+```c
+typedef struct emunpu_gemm_tile_t {
+  uint32_t core_id;
+  uint32_t m0, n0, k0;
+  uint32_t tm, tn, tk;
+  int accumulate;
+  int writeback;
+} emunpu_gemm_tile_t;
+```
+
+At run time, `emunpu_run_gemm_schedule(cores, num_cores, gemm, tiles, tile_count)`
+(`scheduler.h:77-81`) only **replays** this fixed schedule onto the named cores. It does not
+compute a new one, does not decide load balancing, does not re-tile ragged edges — all of that
+was decided once, at compile time, by whoever produced the tile array.
+
+**Does emunpu support it?** Yes, fully — `emunpu_run_gemm_schedule` and `emunpu_matmul_scheduled`
+already exist and work today. **What it is worth to us:** nothing yet, and not free to adopt.
+Nothing in our pipeline (DSL → MLIR → bytecode) emits a tile schedule, and our bytecode's LAUNCH
+format is a flat list of int scalars — it has no way to encode an *array of structs* like
+`emunpu_gemm_tile_t[]`. Adopting this path means:
+
+1. Deciding a binary (or structured) encoding for a tile array in our own format, not just adding
+   one more scalar to an existing LAUNCH — a format change, not an additive op.
+2. Writing the actual tiling algorithm on the compiler side (BO-2/BO-3): deciding the 16×16×16
+   grid and a `core_id` per tile, including ragged-edge handling.
+3. Giving up the free tiling that `emunpu_matmul`/`emunpu_gemm` already does for us (§8.2) — this
+   path only pays off if the compiler can tile *better* than the simulator's own round-robin
+   scheduler, e.g. for genuine load-balancing reasons. Nothing in BO-1 through BO-5 currently asks
+   for that.
+
+Conclusion: real, working emunpu feature; not worth adopting now; revisit only if a concrete
+reason to control core assignment ourselves shows up later.
+
+### 8.2 Simulator-decided tiling (what we actually use today)
+
+This is the kind every op_id in `runtime-operations.md` §A relies on. The **caller** (us) gives a
+whole-tensor shape to a high-level call — `emunpu_matmul(device, stream, c, a, b, M, N, K,
+transpose_b)` — and the simulator tiles it internally, at the moment the call runs. Two different
+mechanisms handle this, depending on whether the op is matrix-shaped or elementwise-shaped:
+
+**Matrix ops (MATMUL, GEMM, LINEAR_OP, MATVEC) — real multi-core tiling.**
+`emunpu_schedule_gemm(cores, num_cores, gemm, &tile_count)` (`scheduler.h:56-58`) partitions the
+GEMM into 16×16 output tiles and **fans them round-robin across all available cores** — core 0
+gets tile 0, core 1 gets tile 1, and so on, wrapping back to core 0. For each output tile, the
+scheduler emits (per the file's own header comment, `scheduler.h:10-17`):
+
+```
+DMA A-subtile global->local ; DMA B-subtile global->local ; MMA16 accumulate ; (repeat over K-tiles)
+DMA C-tile local->global
+```
+
+Dimensions that are not multiples of 16 get a partial (ragged-edge) tile at the boundary, clamped
+to the remaining extent — not rejected, not padded up with garbage. This is real multi-core
+parallelism: a 512×512×512 matmul genuinely spreads its 32×32 = 1024 output tiles across all 10
+cores, each running its own DMA + MMA16 stream independently.
+
+**Elementwise/activation/reduction ops (RELU, ACTIVATION, VECTOR_OP, FMA, REDUCE, GATHER) — a
+single-core chunking loop, not multi-core tiling.** These do not go through the scheduler at all.
+Each one has its own exec function (`emunpu_exec_act`, `emunpu_exec_gather`, etc., in
+`emunpu-sim/src/device.c`) that loops over the element count in fixed-size chunks matching the
+hardware limit for that unit, issuing one instruction per chunk on whichever core the command was
+submitted to. For example, `emunpu_exec_act` (`src/device.c:578-606`):
+
+```c
+for (uint32_t start = 0; start < n; start += IREE_EMUNPU_SFU_LANES) {
+  uint32_t len = n - start;
+  if (len > IREE_EMUNPU_SFU_LANES) len = IREE_EMUNPU_SFU_LANES;
+  // ... issue one EMUNPU_I_ACT instruction of length len ...
+}
+```
+
+`emunpu_exec_gather` (`src/device.c:786-823`) does the same thing with
+`IREE_EMUNPU_MMA_DIM`-sized row chunks instead of SFU lanes. So "how does emunpu handle a bigger
+RELU or gather than one instruction can hold" is answered the same way for both: a plain
+C loop at the device layer breaks the whole-tensor call into hardware-limit-sized instructions,
+all issued to one core — there is no round-robin fan-out for these ops the way there is for GEMM.
+
+**Does emunpu support simulator-decided tiling? Yes — this is the only kind our runtime uses
+today**, confirmed in §4 of this file: every call our `emunpuDevice` makes goes through this path,
+none through §8.1's compiler-scheduled path. **What it is worth to us:** this is the entire reason
+our runtime can issue a whole-tensor `LAUNCH` and not worry about 16×16 MMA limits, 256-lane
+vector limits, or 64 KB DMA limits (§1.3) — the simulator's own scheduler and per-op chunking
+loops absorb all of that for us, for free, on every op_id we have wired.
+
+### 8.3 Summary table
+
+| | §8.1 Compiler-decided | §8.2 Simulator-decided (ours today) |
+|---|---|---|
+| Who decides the tile grid | The compiler, at compile time | The simulator, at call time |
+| Runtime's job | Replay a fixed schedule | Just call the high-level API |
+| Core assignment | Explicit `core_id` per tile, compiler's choice | Round-robin (GEMM-family) or single-core (elementwise) |
+| Needs in our bytecode | A new array-of-structs encoding (not built) | None — already works |
+| Entry points | `emunpu_matmul_scheduled`, `emunpu_run_gemm_schedule` | `emunpu_matmul`, `emunpu_gemm`, `emunpu_activation`, `emunpu_gather`, … (all of §A in `runtime-operations.md`) |
+| Status for us | Not adopted, not currently worth it | What we use for every op today |
+
+---
+
+## 9. References
 
 - `emunpu-sim/README.md` — top-level tour, API examples, build instructions.
 - `emunpu-sim/reference/INTEGRATION.md` — the three-layer integration picture.

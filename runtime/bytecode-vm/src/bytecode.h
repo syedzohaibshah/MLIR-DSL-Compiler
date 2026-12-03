@@ -10,6 +10,9 @@
 // The only bytecode format version this runtime reads.
 static const int SUPPORTED_VERSION = 1;
 
+/**
+ * Represents an argument to an opcode.
+ */
 struct Arg{
     int value;
     bool is_register;
@@ -49,6 +52,9 @@ const std::map<int, SlotDecl>& outputs() const;
 private:
     std::vector<opcode> instructions;
 
+
+    // The program's declared slots in header. The VM checks these against
+    // the actual slots used in the run. The key is the slot number, the value is the declaration.
     std::map<int, SlotDecl> input_decls;
     std::map<int, SlotDecl> output_decls;
 

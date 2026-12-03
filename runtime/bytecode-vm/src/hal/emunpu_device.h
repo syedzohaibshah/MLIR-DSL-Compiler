@@ -115,7 +115,10 @@ class emunpuDevice:public Device{
 // from ReLU-only to any activation. |bias| may be 0 and |act| may be NULL.
         Error do_linear(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
 
-
+// Row gather / embedding lookup: c[i, :] = table[indices[i], :] for |count|
+// indices. |table_rows| bounds-checks every index; |indices| is normally an
+// integer-dtype tensor.
+Error do_gather(int num_buffers,int scalars_start,int buffer_start,const std::vector<int>& args,int line);
    
 public:
     emunpuDevice();

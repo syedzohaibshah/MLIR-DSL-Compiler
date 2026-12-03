@@ -1,5 +1,5 @@
 .version 1
 SET 0 16
-ALLOC @0
+ALLOC @0 //free 0
 FREE 0
 EOF

@@ -80,7 +80,7 @@ PASS  err_launch_truncated.txt  ->  ERROR: LAUNCH missing dimensions or num_scal
 [emunpu] alloc buffer 1 (16 bytes)
 [emunpu] alloc buffer 2 (16 bytes)
 [emunpu] alloc buffer 3 (16 bytes)
-PASS  err_launch_unknown_op.txt  ->  ERROR: unknown op_id (line 5)
+PASS  err_launch_unknown_op.txt  ->  ERROR: wrong number of buffers for REDUCE_OP (line 5)
 
 ===== err_launch_zero_count.txt (exit 0) =====
 [emunpu] alloc buffer 1 (16 bytes)

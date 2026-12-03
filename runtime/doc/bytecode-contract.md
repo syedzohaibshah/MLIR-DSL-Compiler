@@ -1,7 +1,7 @@
 # Bytecode contract: compiler → runtime
 
-**Version:** 0.3 (draft for agreement)
-**Date:** 2026-11-18
+**Version:** 0.4 (draft for agreement)
+**Date:** 2026-12-02
 **Owner (runtime):** Syed Zohaib Shah
 **For:** the compiler team (MLIR lowering and bytecode emission)
 
@@ -18,10 +18,13 @@ Runtime details are in [`bytecode-vm-project.md`](bytecode-vm-project.md) and [`
 ## Contents
 
 1. [File format](#1-file-format)
-2. [Header: inputs and outputs](#2-header-inputs-and-outputs)
+2. [Header: inputs and outputs](#2-header-version-inputs-and-outputs)
 3. [Operands](#3-operands)
 4. [Instructions](#4-instructions)
 5. [LAUNCH on emunpu](#5-launch-on-emunpu)
+   - [5.0 Which operators are proven](#50-which-operators-are-proven)
+   - [5.1 Buffer order](#51-buffer-order-two-patterns-not-one)
+   - [5.2 Scalar kinds](#52-scalar-kinds)
 6. [Rules the compiler must follow](#6-rules-the-compiler-must-follow)
 7. [Limits](#7-limits)
 8. [What the runtime guarantees](#8-what-the-runtime-guarantees)
@@ -148,6 +151,7 @@ All buffers hold fp32 data. Buffers are flat (rank 1); a matrix is stored row-ma
 | 12 | GEMM_OP | `A, B, C` **or** `A, B, bias, C` | `M, K, N, transpose_b, fuse_relu` | `C = relu?(A*B + bias)`; `bias` broadcasts per output column (`n_buf = 3` skips it, `n_buf = 4` applies it). Real `transpose_b` support. Internally fuses three device calls: `emunpu_matmul`, then (if bias) an `EW_ADD` with `bcast_period = N`, then (if `fuse_relu`) an `EW_RELU`. |
 | 13 | LAYER_NORM | `A, C` **or** `A, C, gamma` **or** `A, C, gamma, beta` | `rows, width, eps_bits` | `C[r][i] = (A[r][i] - mean(A[r])) / sqrt(var(A[r]) + eps) * gamma[i] + beta[i]`. `n_buf = 3` applies gamma only (beta stays `0`); `n_buf = 4` applies both. |
 | 14 | LINEAR_OP | `A, B, C` **or** `A, B, bias, C` | `M, K, N, transpose_b, has_activation, kind, alpha_bits, beta_bits` | `C = act?(A*B + bias)` — GEMM generalized from ReLU-only to any of the 24 ACTIVATION kinds. `has_activation = 0` passes `nullptr` for emunpu's `act` epilogue struct; `= 1` builds `{kind, alpha, beta}` from the trailing 3 scalars. Scalar order is `M, K, N`, matching GEMM/MATMUL. |
+| 15 | GATHER_OP | `table, indices, C` | `table_rows, count, width` | `C[i,:] = table[indices[i],:]` for `count` rows of `width` elements — embedding lookup. **The `indices` buffer is fp32**, like every other buffer, because `ALLOC` has no dtype operand yet (open item D2). Write each index as a float **value** (`2.0`), not as a bit pattern — emunpu loads indices numerically. An index outside `0 .. table_rows-1` is rejected with a clear error. A non-integral index (`2.7`) is **silently truncated** toward zero; the compiler must emit whole-number index values. This constraint disappears when D2 lands. |
 
 RMS_NORM's `gamma` (the learned per-column scale) is optional. `n_buf = 2` (`A, C`) skips it; `n_buf = 3` (`A, gamma, C`) applies it. The runtime picks the meaning of each buffer slot from `n_buf`, the same way ACTIVATION (`n_buf = 2`) and VEC_ADD (`n_buf = 3`) already differ. No new LAUNCH encoding was needed for this.
 
@@ -155,9 +159,69 @@ LAYER_NORM's `gamma`/`beta` use the same `n_buf`-driven pattern, but with one mo
 
 **O9 decided (2026-11-21): one shared op id per emunpu call family, with the kind as an `ENUM` scalar.** ACTIVATION (op id 7) was the first instance — it covers RELU, SiLU, GELU, sigmoid, tanh and 15 more kinds behind one op id, instead of one op id per kind. op id 2 (RELU) keeps its own LAUNCH shape (`count` only, no `kind` scalar) for compatibility, but no longer has its own implementation — `dispatch()` forwards it into the same code path as ACTIVATION, with `kind` fixed rather than read from `args`. VECTOR_OP (op id 8, 9 element-wise kinds) and REDUCE_OP (op id 9, 7 reduce kinds) followed the same pattern.
 
-RoPE and gather are not available yet — both are blocked on the same missing primitive (a buffer-slice/offset view), not on a missing kernel row. See B4 in `PROGRESS.md`'s Operator survey for what exactly blocks them.
+**GATHER_OP (op id 15) is implemented and proven** — it runs in the Llama forward pass (`runtime/down-sized-llama3-explained/llama_step5.txt`). The earlier note that gather was blocked is out of date.
 
-### 5.1 Scalar kinds
+**RoPE is still not available, and it is not one missing kernel row.** emunpu has no rotation kernel, and RoPE cannot be assembled from the element-wise kinds we have: every one of them is positionwise (output `i` reads input `i`), while RoPE's `x'[2i]` reads `x[2i+1]`. That is an element-level permutation, and no instruction in this set can move data between positions within a row. Adding RoPE means a new op id and a new `do_*` body, not a new combination. See `runtime/down-sized-llama3-explained/llama-bytecode-explain.md` §6.
+
+### 5.0 Which operators are proven
+
+Every op id in the table below has a signature row and a `do_*` body. They are
+not equally tested. "Proven end to end" means it runs inside the generated
+Llama forward pass and its result was checked against a NumPy reference.
+
+| op_id | Name | Implemented | Proven end to end |
+|---|---|---|---|
+| 1 | VEC_ADD | yes | **yes** — residuals, head joining, mask add |
+| 4 | RMS_NORM | yes | **yes** — with gamma, 3 rows |
+| 5 | SOFTMAX | yes | **yes** — 3 rows of width 3, masked |
+| 7 | ACTIVATION | yes | **yes** — SiLU, kind 8 |
+| 8 | VECTOR_OP | yes | **yes** — EW_MUL, both `bcast_period` 0 and 1 |
+| 12 | GEMM_OP | yes | **yes** — `transpose_b = 1`, for Q·Kᵀ |
+| 14 | LINEAR_OP | yes | **yes** — every projection |
+| 15 | GATHER_OP | yes | **yes** — embedding lookup, fp32 indices |
+| 0 | MATMUL | yes | no — superseded by GEMM_OP/LINEAR_OP |
+| 2 | RELU | yes | no — unit tests only |
+| 3 | BIAS_ADD | yes | no — unit tests only |
+| 6 | TRANSPOSE | yes | no — not needed; `transpose_b` covers Q·Kᵀ |
+| 9 | REDUCE_OP | yes | no — unit tests only |
+| 10 | MATVEC_OP | yes | no — unit tests only |
+| 11 | FMA_OP | yes | no — unit tests only |
+| 13 | LAYER_NORM | yes | no — Llama uses RMS_NORM |
+
+The proven set is the one a Llama-3 lowering needs. The rest are available but
+have only been exercised by hand-written tests, so a compiler relying on them
+should expect to be the first real user.
+
+**The reference program** is
+`runtime/down-sized-llama3-explained/llama_step5.txt`: 59 `LAUNCH` lines, 91
+buffers, 32 input slots, a complete forward pass at sequence length 3. A
+compiler team can diff its own output against that file.
+
+### 5.1 Buffer order: two patterns, not one
+
+Optional buffers are selected by `n_buf`, but **the position of the optional
+buffer is not the same in every kernel.** Both forms are live today:
+
+| Kernel | `n_buf` | Buffer order | Optional buffer sits at |
+|---|---|---|---|
+| RMS_NORM (4) | 2 | `A, C` | — |
+| RMS_NORM (4) | 3 | `A, gamma, C` | index **1**, before the output |
+| LAYER_NORM (13) | 2 | `A, C` | — |
+| LAYER_NORM (13) | 3 | `A, C, gamma` | index **2**, after the output |
+| LAYER_NORM (13) | 4 | `A, C, gamma, beta` | indices 2 and 3 |
+| GEMM_OP (12) | 3 / 4 | `A, B, C` / `A, B, bias, C` | index **2**, before the output |
+| LINEAR_OP (14) | 3 / 4 | `A, B, C` / `A, B, bias, C` | index **2**, before the output |
+
+**RMS_NORM puts gamma before the output; LAYER_NORM puts it after.** This is an
+inconsistency in the current implementation, not a design decision. A compiler
+emitting both will get one of them wrong unless it reads this table.
+
+Proposal for version 1.0: move LAYER_NORM to `A, gamma, beta, C`, so that every
+kernel ends with its output buffer. This is a breaking change to one op id that
+no emitted program uses today, so the cost is near zero now and grows later.
+**Needs a decision — see O10.**
+
+### 5.2 Scalar kinds
 
 Not every `LAUNCH` scalar is a dimension. The runtime keeps one **signature row per op_id**
 (`KERNEL_TABLE` in `hal/emunpu_device.cpp`) that names each scalar position's kind, and checks
@@ -176,11 +240,24 @@ is legitimately `0`, while MATMUL's `M` never is.
 each scalar, then write its `do_*` body. The generic check in `dispatch` needs no change, and the
 `do_*` body does not repeat the count checks — the table has already guaranteed them.
 
-**Non-integer tuning values.** Every `LAUNCH` argument is an `int`, so a float constant such as
-RMS_NORM's `eps` cannot travel in the bytecode today; it is fixed inside the kernel. If a kernel
-ever needs a float the compiler chooses, the planned encoding is a `FLOAT_BITS` scalar kind: the
-compiler emits the float's 32-bit pattern as an `int`, and the device reads it back. The format
-stays integer-only. This is not implemented; see `PROGRESS.md`.
+**Non-integer tuning values — implemented.** Every `LAUNCH` argument is an `int`, so a float
+constant such as RMS_NORM's `eps` travels as a `FLOAT_BITS` scalar: the compiler emits the
+float's 32-bit pattern as an `int`, and the device `memcpy`s it back. The format stays
+integer-only. This is live for `eps` (op ids 4, 13) and `alpha`/`beta` (op ids 7, 14).
+
+**The runtime cannot validate a `FLOAT_BITS` scalar, and the compiler must not expect it to.**
+Every 32-bit pattern is a valid float, so there is nothing to reject. The emitter is the only
+place the mistake is visible:
+
+| Emitted | Device reads | Note |
+|---|---|---|
+| `897988541` | `1e-6` | correct |
+| `0` | `0.0` | correct literal for "pass 0.0f" |
+| `1` | `1.4e-45` | almost certainly a bug — an `int` leaked in |
+| `925353388` | `1e-5` | correct for 1e-5; a common off-by-ten against 1e-6 |
+
+An emitter should build these with a `memcpy`-based helper and never type the integer by hand.
+A C-style cast (`(int)my_float`) is wrong: it converts the *value* and destroys the float.
 
 **Where each `LAUNCH` rule is checked.** The split follows D7: a device-independent fact is
 checked in the verifier, a kernel-specific fact in the device.
@@ -213,7 +290,7 @@ device-independent. A new op_id therefore needs no verifier change — only a ta
 | R10 | `EOF` is the last instruction. | implemented | Ends the program clearly. |
 | R11 | The file starts with `.version 1`, then the header, then the instructions. | implemented | The runtime checks the format version before it reads anything else. |
 | R12 | Every declared input is read by a `COPY_H2D`. Every declared output is written by a `COPY_D2H`. The runtime checks this at `EOF`, so it also sees slots that use `@N`. | implemented | An unused declaration usually means a lowering bug. |
-| R13 | No `LAUNCH` argument is negative. Every `LAUNCH` scalar obeys the range of its **kind**: a `DIM` is at least 1, a `FLAG` is 0 or 1, a `PARAM` is any value. See [Scalar kinds](#51-scalar-kinds). | implemented | A zero-size tensor cannot be allocated (R1), so a zero `DIM` is almost always a lowering bug. A `FLAG` is a mode, so 0 is valid. The verifier checks literals; the run checks `@N` values against the op's signature row. |
+| R13 | No `LAUNCH` argument is negative. Every `LAUNCH` scalar obeys the range of its **kind**: a `DIM` is at least 1, a `FLAG` is 0 or 1, a `PARAM` is any value. See [Scalar kinds](#52-scalar-kinds). | implemented | A zero-size tensor cannot be allocated (R1), so a zero `DIM` is almost always a lowering bug. A `FLAG` is a mode, so 0 is valid. The verifier checks literals; the run checks `@N` values against the op's signature row. |
 
 ## 7. Limits
 
@@ -252,6 +329,7 @@ These need a decision from both teams before version 1.0.
 | O6 | The downsized Llama-3 configuration | Needed to set the limits and the operator list. |
 | O7 | Version line | **Proposed (§2):** `.version 1` is the first line. The runtime rejects any other version. |
 | O8 | Which weight goes in each slot | **Proposed (§2):** the name is on each header line, for example `.input 3 1048576 layers.0.wq`. A separate manifest was rejected: two files can disagree. |
+| O10 | LAYER_NORM's buffer order differs from RMS_NORM's (§5.1): gamma sits after the output, not before. | **Proposed:** change LAYER_NORM to `A, gamma, beta, C` so every kernel ends with its output. No emitted program uses LAYER_NORM today, so the change is free now and costly later. Needs the compiler team's agreement before 1.0. |
 | O9 | One op id per activation, or one `ACTIVATION` op id with the kind as a scalar? | **Decided 2026-11-21: one shared `ACTIVATION` op id** (op id 7) taking `count, kind, alpha_bits, beta_bits` as scalars, `kind` a new `ENUM` scalar range-checked against the 24 kinds `emunpu_activation` supports, `alpha_bits`/`beta_bits` a new `FLOAT_BITS` scalar kind always present (kinds that ignore them pass the bits of `0.0f`). Adds every activation at once instead of one op id each. RELU keeps op id 2 and its own LAUNCH shape (`count` only), but `do_relu` is now a thin wrapper around the same `emunpu_activation` call ACTIVATION uses (`kind` fixed to RELU, `alpha`/`beta` defaulted to `0.0` instead of read from `args`) — one implementation, two LAUNCH spellings, not two code paths. The signature row, dispatch wiring and `do_activation`'s body (including the `FLOAT_BITS` encode/decode) are fully implemented. |
 
 ## 10. Example
