@@ -1,0 +1,5 @@
+.version 1
+// Wrong arity. ADD takes exactly two arguments.
+SET 0 1
+ADD 0
+EOF

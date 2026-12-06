@@ -221,8 +221,11 @@ Error  cudaDevice:: launchGenericKernel(const char* name,
 
       }
 
+ Error cudaDevice::createView(DeviceHandle base, int64_t offset, int64_t length, int line, DeviceHandle& out_handle) {
+       // For CUDA, we can just return the same handle since views are not supported in this implementation.
 
-      
+       return makeError("createView not supported in cudaDevice yet", line);
+ }
       
       //it will be called in the COPY with the buffer id and it will return the device pointer we set in  alloc ,
       void* cudaDevice::devicePtr(int id){

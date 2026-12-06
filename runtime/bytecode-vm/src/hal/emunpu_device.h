@@ -9,6 +9,10 @@ struct TensorSlot {
     emunpu_tensor_id_t real_id;
     bool freed;
     int64_t bytes;   // size given to ALLOC; kernel shape checks read it
+    bool is_view; // tells is it view or actual tensor
+    int base;    //// -1 for a real buffer; else the base's handle
+        int64_t offset;     // byte offset within `base`; 0 for a real buffer
+
 };
 
 // What one LAUNCH scalar means.
@@ -52,6 +56,14 @@ class emunpuDevice:public Device{
 
     // Checks that buffer `h` holds at least `elements` fp32 values.
     Error requireElements(DeviceHandle h, int64_t elements, const char* what, int line);
+
+       // Writes a descriptor whose arena offset is base_desc.offset + offset and
+    // whose size is length. Allocates no memory.
+    Error registerAlias(DeviceHandle base, int64_t offset, int64_t length,
+                        emunpu_tensor_id_t& out_id, int line);
+
+    // Removes a view's descriptor WITHOUT returning memory to the free list.
+    Error unregisterAlias(emunpu_tensor_id_t id, int line);
 
 
     // Kernels. dispatch() checks the buffer and scalar counts against the
@@ -129,10 +141,26 @@ public:
     DeviceLimits limits() const override;
     
      Error allocate(int size,int line,DeviceHandle& out_handle) override;
+     
+    // Makes a handle naming bytes [offset, offset+length) of `base`.
+     // The new handle is valid wherever a buffer handle is valid, LAUNCH
+     // included. It owns no memory: free() on it drops the descriptor only.
+     // `base` may itself be a view; the range is flattened onto the real
+     // buffer, so a view never points at another view.
+     Error createView(DeviceHandle base, int64_t offset, int64_t length,
+                      int line, DeviceHandle& out_handle) override;
+
+     // Reports a view's REAL base handle and its byte offset within that base.
+     // Not part of the Device interface: the VM keeps its own copy of these
+     // values, so only a direct HAL caller (a unit test) needs this.
+     Error viewInfo(DeviceHandle h, DeviceHandle& out_base, int64_t& out_offset);
 
      Error free(DeviceHandle handle,int line)override;
      Error upload(DeviceHandle handle, const void* src, int size, int line)override;
     Error download(DeviceHandle handle, void* dst, int size, int line) override;
     Error dispatch(const std::vector<int>& args, int line) override;
+
+
+ 
 
 };

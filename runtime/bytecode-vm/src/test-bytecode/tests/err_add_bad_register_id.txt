@@ -1,0 +1,4 @@
+.version 1
+// Register id out of range. The verifier checks REG_ID against MAX_REGISTERS.
+ADD 999 1
+EOF

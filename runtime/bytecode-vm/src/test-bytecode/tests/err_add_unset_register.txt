@@ -1,0 +1,5 @@
+.version 1
+// ADD reads r3 before any SET wrote it. readRegister must reject an unset
+// register, the same way COND_BR does (see err_condbr_unset_reg.txt).
+ADD 3 1
+EOF

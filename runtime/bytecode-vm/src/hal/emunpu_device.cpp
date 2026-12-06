@@ -195,7 +195,7 @@ emunpuDevice::emunpuDevice(){
         return makeError("device allocation failed",line);
        }
 
-       buffer_table.push_back({tensor_id, false, size});
+           buffer_table.push_back({tensor_id, false, size, false, -1, 0});
        
        std::cout<<"[emunpu] alloc buffer "<<tensor_id<<" ("<<size<<" bytes)"<<std::endl;
 
@@ -203,6 +203,144 @@ emunpuDevice::emunpuDevice(){
        return ok();
 
    }
+
+
+   // --- view support -----------------------------------------------------------
+//
+// emunpu has no alias call. It does expose its descriptor table as a public
+// struct (emunpu_global_mem_t in include/emunpu/global_mem.h), and every kernel
+// turns a tensor id into memory through emunpu_resolve(), which reads only
+// `offset` and `dtype` from the descriptor (src/device.c:341).
+//
+// So a descriptor written by hand, with an offset inside another tensor, is
+// indistinguishable from a real one to every kernel, upload and download.
+//
+
+// registerAlias/unregisterAlias  only interact with emunpu internal datastructure
+  Error emunpuDevice::registerAlias(DeviceHandle base, int64_t offset, int64_t length,
+                        emunpu_tensor_id_t& out_id, int line){
+
+
+        emunpu_global_mem_t* global_mem = emunpu_device_global_mem(emu_device);
+        if(global_mem == nullptr) return makeError("emunpu devie global memory not available", line);
+
+        const emunpu_tensor_desc_t* base_desc = emunpu_global_mem_lookup(global_mem, buffer_table[base].real_id);
+        if(base_desc == nullptr) return makeError("base tensor  not found", line);
+          
+
+
+        if(global_mem->desc_count >= IREE_EMUNPU_MAX_TENSORS) {
+            return makeError("global memory descriptor table full (" + std::to_string(IREE_EMUNPU_MAX_TENSORS) + " tensors) ; free some buffers or views" , line);
+        }
+        //doing the same as the emunpu_global_mem_alloc in global_mem.c except that we are not allocating any memory,
+        // just creating a new descriptor for the view
+
+        emunpu_tensor_desc_t*  d =&global_mem->descs[global_mem->desc_count++];
+        std::memset(d, 0, sizeof(*d));
+
+
+        d->id = global_mem->next_id++; // assign a new unique id for the view
+        d->dtype = base_desc->dtype;
+        //No kernel reads rank or shape 
+        //rank is set to 1 and shape[0] is set to the number  in the view
+        // Derive the element count from the BASE's dtype, 
+        const size_t elem_size = emunpu_dtype_size(base_desc->dtype);
+        d->rank     = 1;
+        d->shape[0] = (elem_size > 0) ? (uint32_t)(length / (int64_t)elem_size) : 0;
+
+        d->offset = base_desc->offset + (uint64_t)offset;
+        d->size = (uint64_t)length;
+
+        out_id = d->id;
+
+
+
+        return ok();
+
+  }
+
+
+  Error emunpuDevice::unregisterAlias(emunpu_tensor_id_t id, int line){
+
+        emunpu_global_mem_t* global_mem = emunpu_device_global_mem(emu_device);
+        if(global_mem == nullptr) return makeError("emunpu devie global memory not available", line);
+          
+
+      for(uint32_t i = 0; i < global_mem->desc_count; ++i){
+        if(global_mem->descs[i].id == id){
+            global_mem->descs[i] = global_mem->descs[--global_mem->desc_count];
+            return ok();
+        }
+    }
+    return makeError("view descriptor not found", line);
+  
+
+  }
+
+  Error emunpuDevice::createView(DeviceHandle base, int64_t offset, int64_t length,
+                      int line, DeviceHandle& out_handle){
+
+         if(emu_device == nullptr) return makeError("emunpu device not initialised", line);
+
+     if(offset < 0) return makeError("view offset must not be negative, got " +
+                                    std::to_string(offset), line);
+    if(length <= 0) return makeError("view length must be positive, got " +
+                                     std::to_string(length), line);
+       
+        RETURN_IF_ERROR(isValidHandle(base, line));
+
+      
+      
+      const int64_t alignment = limits().alignment_bytes;
+    if(offset % alignment != 0 || length % alignment != 0){
+        return makeError("view offset and length must be multiples of " +
+                         std::to_string(alignment) + ", got offset " +
+                         std::to_string(offset) + " length " +
+                         std::to_string(length), line);
+    }
+
+        const int64_t base_bytes = buffer_table[base].bytes;
+    if(offset + length > base_bytes){
+        return makeError("view range [" + std::to_string(offset) + ", " +
+                         std::to_string(offset + length) + ") exceeds base buffer of " +
+                         std::to_string(base_bytes) + " bytes", line);
+    }
+
+
+         int64_t base_offset = 0;
+        if(buffer_table[base].is_view){
+            //allow views of views, but flatten the range onto the real buffer.
+            // The view's base is the real buffer's handle.
+          //If `base` is itself a view, switch to its base and
+         // add its offset, so buffer_table[].base always names a REAL buffer.
+          //ONE step is enough, never a loop: every view was flattened when it was
+        // made, so a view's base is always real
+              base_offset = buffer_table[base].offset;
+             base  = buffer_table[base].base;  
+
+        }
+       
+        emunpu_tensor_id_t view_id;
+           RETURN_IF_ERROR(registerAlias(base, base_offset + offset, length, view_id, line));
+            buffer_table.push_back({view_id, false, length, true, base, base_offset + offset});
+
+        std::cout<<"[emunpu] created view "<<view_id<<" ("<<length<<" bytes) of buffer "<<buffer_table[base].real_id<<std::endl;
+
+        out_handle = (int)buffer_table.size() - 1; //VM only sees the 0‑based handle.
+        return ok();
+  }
+
+
+
+  Error emunpuDevice::viewInfo(DeviceHandle h, DeviceHandle& out_base, int64_t& out_offset){
+        RETURN_IF_ERROR(isValidHandle(h, 0));
+        if(!buffer_table[h].is_view){
+            return makeError("handle " + std::to_string(h) + " is a buffer, not a view", 0);
+        }
+        out_base   = buffer_table[h].base;
+        out_offset = buffer_table[h].offset;
+        return ok();
+  }
 
 
 Error emunpuDevice::isValidHandle(DeviceHandle h, int line){
@@ -417,6 +555,19 @@ if (elements > buffer_table[h].bytes / (int64_t)sizeof(float)) {
 
              emunpu_tensor_id_t tensor_id=buffer_table[handle].real_id;
           
+
+                 // A view owns no memory. Drop its descriptor and stop.
+    //
+    // emunpu_device_free would call emunpu_arena_release(offset, size). For a
+    // view, that range is part of the BASE's live memory. It would go on the
+    // free list, the next allocate() would hand it out, and the base's data
+    // would be overwritten with no error. See design doc section 6c.
+    if(buffer_table[handle].is_view){
+        RETURN_IF_ERROR(unregisterAlias(tensor_id, line));
+        buffer_table[handle].freed = true;
+        std::cout<<"[emunpu] freed view with tensor id:"<<tensor_id<<std::endl;
+        return ok();
+    }
             emunpu_status_t status= emunpu_device_free(emu_device,tensor_id);
 
             if(status!=EMUNPU_OK)

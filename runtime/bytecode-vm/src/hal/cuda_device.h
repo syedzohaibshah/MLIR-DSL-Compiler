@@ -55,6 +55,7 @@ public:
      Error upload(DeviceHandle handle, const void* src, int size, int line)override;
     Error download(DeviceHandle handle, void* dst, int size, int line) override;
     Error dispatch(const std::vector<int>& args, int line) override;
+    Error createView(DeviceHandle handle, int64_t offset, int64_t length, int line, DeviceHandle& out_handle) override;
 
  DeviceLimits limits() const override;
     

@@ -116,11 +116,14 @@ Each operand has a kind:
 | `SET reg value` | id, value | Writes `value` into register `reg`. |
 | `INC reg` | id | Adds 1 to register `reg`. |
 | `DEC reg` | id | Subtracts 1 from register `reg`. |
+| `ADD reg value` | id, value | Adds `value` to register `reg`. `value` may be negative, and may be `@N`. Overflow and underflow are errors (R14). |
 | `BR target` | id | Jumps to instruction `target`. |
 | `COND_BR reg if_zero if_nonzero` | id, id, id | If register `reg` holds 0, jumps to `if_zero`. If not, jumps to `if_nonzero`. |
 | `EOF` | — | Ends the program with success. |
 
 A register must be written with `SET` before it is read.
+
+`ADD` exists because `INC` and `DEC` step by 1 only. A byte offset has to move by a row size, so the `VIEW` work needs it. See `view-instruction-design.md` section 3.5. There is no `MUL`: no case needs one yet.
 
 ## 5. LAUNCH on emunpu
 
@@ -291,6 +294,7 @@ device-independent. A new op_id therefore needs no verifier change — only a ta
 | R11 | The file starts with `.version 1`, then the header, then the instructions. | implemented | The runtime checks the format version before it reads anything else. |
 | R12 | Every declared input is read by a `COPY_H2D`. Every declared output is written by a `COPY_D2H`. The runtime checks this at `EOF`, so it also sees slots that use `@N`. | implemented | An unused declaration usually means a lowering bug. |
 | R13 | No `LAUNCH` argument is negative. Every `LAUNCH` scalar obeys the range of its **kind**: a `DIM` is at least 1, a `FLAG` is 0 or 1, a `PARAM` is any value. See [Scalar kinds](#52-scalar-kinds). | implemented | A zero-size tensor cannot be allocated (R1), so a zero `DIM` is almost always a lowering bug. A `FLAG` is a mode, so 0 is valid. The verifier checks literals; the run checks `@N` values against the op's signature row. |
+| R14 | `ADD` must not overflow or underflow an `int`. The runtime rejects the instruction and does not write the register. | implemented | A register holds a byte offset. A wrapped offset becomes a large negative number, and a `VIEW` built on it would address outside its buffer. |
 
 ## 7. Limits
 

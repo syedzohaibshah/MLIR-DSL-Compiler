@@ -4,7 +4,7 @@
 // bytecode text format exactly (see bytecode-contract.md section 4).
 static const std::vector<OpcodeSpec>& opcodeTable(){
     static const std::vector<OpcodeSpec> table = {
-        // name        kinds                                                               variadic  min_args  slot_check          slot_arg  size_arg
+        // name        kinds                                                               arg-varies  min_args  slot_check          slot_arg  size_arg
         {"ALLOC",      {OperandKind::VALUE},                                                  false,    1},
         {"FREE",       {OperandKind::VALUE},                                                  false,    1},
         {"COPY_H2D",   {OperandKind::VALUE, OperandKind::VALUE, OperandKind::VALUE},          false,    3,  SlotCheck::INPUT,   1,        2},
@@ -13,9 +13,11 @@ static const std::vector<OpcodeSpec>& opcodeTable(){
         {"SET",        {OperandKind::REG_ID, OperandKind::VALUE},                             false,    2},
         {"INC",        {OperandKind::REG_ID},                                                 false,    1},
         {"DEC",        {OperandKind::REG_ID},                                                 false,    1},
+        {"ADD",        {OperandKind::REG_ID, OperandKind::VALUE},                             false,    2},
         {"BR",         {OperandKind::TARGET},                                                 false,    1},
         {"COND_BR",    {OperandKind::REG_ID, OperandKind::TARGET, OperandKind::TARGET},       false,    3},
         {"EOF",        {},                                                                    false,    0},
+
     };
     return table;
 }

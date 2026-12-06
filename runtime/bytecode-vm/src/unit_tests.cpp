@@ -1775,6 +1775,365 @@ static void test_setInput_negative_slot(){
     result(name, !e.ok, "setInput accepted slot -1");
 }
 
+// ============================================================================
+// VIEW support (HAL only -- no bytecode, no VM).
+//
+// A view is a handle naming a byte range of another buffer. It owns no memory.
+// The HAL gives it its own emunpu tensor id by writing a descriptor whose arena
+// offset points inside the base tensor.
+//
+// These tests prove the approach before any VM or bytecode work is done.
+// See runtime/doc/view-instruction-design.md, step 2 of section 6.
+// ============================================================================
+
+// Writes 8 floats into a base buffer, makes a view of floats 4..5 (bytes
+// 16..23), uploads 2 values THROUGH THE VIEW, then downloads the WHOLE BASE.
+//
+// This is the core proof: if only elements 4 and 5 changed, then the view's
+// descriptor really points inside the base, and the size bookkeeping is right.
+static void test_view_upload_hits_only_its_window(){
+    const char* name = "view: upload through a view changes only its window";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle base;
+    if(!dev.allocate(32, 1, base).ok){ result(name, false, "allocate failed"); return; }
+
+    float start[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    if(!dev.upload(base, start, sizeof(start), 2).ok){
+        result(name, false, "base upload failed"); return;
+    }
+
+    DeviceHandle view;
+    Error e = dev.createView(base, /*offset*/16, /*length*/8, 3, view);
+    if(!e.ok){ result(name, false, "createView failed: " + e.msg); return; }
+
+    float patch[2] = {99, 98};
+    e = dev.upload(view, patch, sizeof(patch), 4);
+    if(!e.ok){ result(name, false, "view upload failed: " + e.msg); return; }
+
+    float got[8] = {0};
+    if(!dev.download(base, got, sizeof(got), 5).ok){
+        result(name, false, "base download failed"); return;
+    }
+
+    float want[8] = {1, 2, 3, 4, 99, 98, 7, 8};
+    std::string why;
+    result(name, sameFloats(got, want, 8, why), why);
+}
+
+// The same window, read back through the view itself. Proves a view works as a
+// download source, not only as an upload target.
+static void test_view_download_reads_its_window(){
+    const char* name = "view: download through a view reads its window";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle base;
+    if(!dev.allocate(32, 1, base).ok){ result(name, false, "allocate failed"); return; }
+
+    float start[8] = {10, 20, 30, 40, 50, 60, 70, 80};
+    if(!dev.upload(base, start, sizeof(start), 2).ok){
+        result(name, false, "base upload failed"); return;
+    }
+
+    DeviceHandle view;
+    if(!dev.createView(base, 8, 12, 3, view).ok){   // floats 2,3,4
+        result(name, false, "createView failed"); return;
+    }
+
+    float got[3] = {0, 0, 0};
+    Error e = dev.download(view, got, sizeof(got), 4);
+    if(!e.ok){ result(name, false, "view download failed: " + e.msg); return; }
+
+    float want[3] = {30, 40, 50};
+    std::string why;
+    result(name, sameFloats(got, want, 3, why), why);
+}
+
+// THE DECISIVE TEST: a kernel writes its OUTPUT into a view.
+//
+// This is what per-head weights and the KV cache need. If a kernel accepts a
+// view as an operand, the whole design works. If it does not, the design dies
+// here and nothing else in the plan is worth building.
+//
+// VEC_ADD (op 1) over a 2-element view: c = a + b, landing in the middle of a
+// larger buffer that is otherwise untouched.
+static void test_view_as_kernel_output(){
+    const char* name = "view: a kernel writes its output into a view";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle a, b, dst;
+    if(!dev.allocate(8, 1, a).ok ||
+       !dev.allocate(8, 2, b).ok ||
+       !dev.allocate(32, 3, dst).ok){
+        result(name, false, "allocate failed"); return;
+    }
+
+    float av[2] = {3, 4};
+    float bv[2] = {10, 20};
+    float fill[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    if(!dev.upload(a, av, sizeof(av), 4).ok ||
+       !dev.upload(b, bv, sizeof(bv), 5).ok ||
+       !dev.upload(dst, fill, sizeof(fill), 6).ok){
+        result(name, false, "upload failed"); return;
+    }
+
+    // A view of floats 3 and 4 (bytes 12..19) -- deliberately NOT at offset 0,
+    // so an ignored offset would be caught.
+    DeviceHandle view;
+    if(!dev.createView(dst, 12, 8, 7, view).ok){
+        result(name, false, "createView failed"); return;
+    }
+
+    // LAUNCH 1 (VEC_ADD): 3 buffers (a, b, c), 1 scalar (count).
+    Error e = dev.dispatch({1, 3, a, b, view, 1, 2}, 8);
+    if(!e.ok){ result(name, false, "dispatch failed: " + e.msg); return; }
+
+    float got[8] = {0};
+    if(!dev.download(dst, got, sizeof(got), 9).ok){
+        result(name, false, "download failed"); return;
+    }
+
+    float want[8] = {-1, -1, -1, 13, 24, -1, -1, -1};
+    std::string why;
+    result(name, sameFloats(got, want, 8, why), why);
+}
+
+// A kernel READS a view as an input. The same VEC_ADD, with the view as
+// operand a. Proves the offset is honoured on the read side too.
+static void test_view_as_kernel_input(){
+    const char* name = "view: a kernel reads a view as input";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle src, b, c;
+    if(!dev.allocate(32, 1, src).ok ||
+       !dev.allocate(8, 2, b).ok ||
+       !dev.allocate(8, 3, c).ok){
+        result(name, false, "allocate failed"); return;
+    }
+
+    float sv[8] = {0, 0, 0, 0, 5, 6, 0, 0};
+    float bv[2] = {100, 200};
+    if(!dev.upload(src, sv, sizeof(sv), 4).ok ||
+       !dev.upload(b, bv, sizeof(bv), 5).ok){
+        result(name, false, "upload failed"); return;
+    }
+
+    DeviceHandle view;
+    if(!dev.createView(src, 16, 8, 6, view).ok){   // floats 4,5 = {5,6}
+        result(name, false, "createView failed"); return;
+    }
+
+    Error e = dev.dispatch({1, 3, view, b, c, 1, 2}, 7);
+    if(!e.ok){ result(name, false, "dispatch failed: " + e.msg); return; }
+
+    float got[2] = {0, 0};
+    if(!dev.download(c, got, sizeof(got), 8).ok){
+        result(name, false, "download failed"); return;
+    }
+
+    float want[2] = {105, 206};
+    std::string why;
+    result(name, sameFloats(got, want, 2, why), why);
+}
+
+// THE MEMORY-SAFETY TEST.
+//
+// Freeing a view must NOT return its range to emunpu's free list. If it did,
+// the next allocate() would hand out memory that is still live inside the base,
+// and the base's data would be overwritten with no error reported.
+//
+// Free a view, allocate again, write to the new buffer, and check the base is
+// untouched.
+static void test_freeing_a_view_does_not_release_base_memory(){
+    const char* name = "view: freeing a view does not release the base's memory";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle base;
+    if(!dev.allocate(32, 1, base).ok){ result(name, false, "allocate failed"); return; }
+
+    float start[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    if(!dev.upload(base, start, sizeof(start), 2).ok){
+        result(name, false, "base upload failed"); return;
+    }
+
+    DeviceHandle view;
+    if(!dev.createView(base, 0, 32, 3, view).ok){   // the WHOLE base
+        result(name, false, "createView failed"); return;
+    }
+
+    Error e = dev.free(view, 4);
+    if(!e.ok){ result(name, false, "freeing the view failed: " + e.msg); return; }
+
+    // If the view's free released the arena range, this allocation lands on
+    // top of the base.
+    DeviceHandle other;
+    if(!dev.allocate(32, 5, other).ok){ result(name, false, "second allocate failed"); return; }
+
+    float poison[8] = {-9, -9, -9, -9, -9, -9, -9, -9};
+    if(!dev.upload(other, poison, sizeof(poison), 6).ok){
+        result(name, false, "poison upload failed"); return;
+    }
+
+    float got[8] = {0};
+    if(!dev.download(base, got, sizeof(got), 7).ok){
+        result(name, false, "base download failed"); return;
+    }
+
+    std::string why;
+    result(name, sameFloats(got, start, 8, why),
+           "base was overwritten -- " + why);
+}
+
+// A view of a view is flattened onto the real buffer, and the offsets add.
+static void test_view_of_a_view_flattens(){
+    const char* name = "view: a view of a view adds the offsets";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle base;
+    if(!dev.allocate(32, 1, base).ok){ result(name, false, "allocate failed"); return; }
+
+    float start[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+    if(!dev.upload(base, start, sizeof(start), 2).ok){
+        result(name, false, "base upload failed"); return;
+    }
+
+    DeviceHandle outer, inner;
+    if(!dev.createView(base, 8, 24, 3, outer).ok){   // floats 2..7
+        result(name, false, "outer createView failed"); return;
+    }
+    Error e = dev.createView(outer, 8, 8, 4, inner);  // + 2 floats -> floats 4,5
+    if(!e.ok){ result(name, false, "inner createView failed: " + e.msg); return; }
+
+    float patch[2] = {77, 88};
+    if(!dev.upload(inner, patch, sizeof(patch), 5).ok){
+        result(name, false, "inner upload failed"); return;
+    }
+
+    float got[8] = {0};
+    if(!dev.download(base, got, sizeof(got), 6).ok){
+        result(name, false, "base download failed"); return;
+    }
+
+    float want[8] = {0, 0, 0, 0, 77, 88, 0, 0};
+    std::string why;
+    result(name, sameFloats(got, want, 8, why), why);
+}
+
+// The flatten invariant (decision 4): a view's recorded base is always a REAL
+// buffer, never another view.
+//
+// WHY THIS TEST EXISTS, when test_view_of_a_view_flattens already passes:
+// that test checks the DATA, and the data is right whether or not the flatten
+// runs. registerAlias computes d->offset = base_desc->offset + offset, and a
+// descriptor's offset is already absolute, so the arithmetic flattens itself.
+//
+// What the flatten actually fixes is the HANDLE TABLE. Three later features
+// read it and assume it names a real buffer:
+//   - E7  (FREE of a base with live views) counts views per base. A count on
+//         an intermediate view leaves the real buffer unprotected.
+//   - VIEW_MOVE checks a new range against the base's size.
+//   - The overlap check compares two operands' real buffers.
+// Each failure is silent. Only these two fields reveal it.
+//
+// Layout: a 32-byte base, a view at +8, then a view of THAT at +8.
+// The inner view must record base, not outer, and offset 16, not 8.
+static void test_view_of_a_view_records_the_real_base(){
+    const char* name = "view: a view of a view records the real base";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle base, outer, inner;
+    if(!dev.allocate(32, 1, base).ok){ result(name, false, "allocate failed"); return; }
+    if(!dev.createView(base, 8, 24, 2, outer).ok){
+        result(name, false, "outer createView failed"); return;
+    }
+    if(!dev.createView(outer, 8, 8, 3, inner).ok){
+        result(name, false, "inner createView failed"); return;
+    }
+
+    DeviceHandle got_base = -2;
+    int64_t got_offset = -1;
+    Error e = dev.viewInfo(inner, got_base, got_offset);
+    if(!e.ok){ result(name, false, "viewInfo failed: " + e.msg); return; }
+
+    if(got_base != base){
+        result(name, false, "inner view's base is handle " + std::to_string(got_base) +
+                            ", want the real buffer " + std::to_string(base) +
+                            " (the flatten step did not run)");
+        return;
+    }
+    result(name, got_offset == 16,
+           "inner view's offset is " + std::to_string(got_offset) +
+           ", want 16 (8 from the outer view + 8 of its own)");
+}
+
+// Every rejection case in one test: out of range, unaligned offset, unaligned
+// length, zero length, negative offset.
+static void test_view_bad_ranges_rejected(){
+    const char* name = "view: bad offsets and lengths are rejected";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle base;
+    if(!dev.allocate(32, 1, base).ok){ result(name, false, "allocate failed"); return; }
+
+    DeviceHandle v;
+    struct { const char* what; int64_t off; int64_t len; } cases[] = {
+        {"offset + length past the end", 16, 32},
+        {"offset past the end",          64,  4},
+        {"unaligned offset",              2,  4},
+        {"unaligned length",              0,  6},
+        {"zero length",                   0,  0},
+        {"negative offset",              -4,  4},
+        {"negative length",               0, -4},
+    };
+
+    for(const auto& c : cases){
+        if(dev.createView(base, c.off, c.len, 2, v).ok){
+            result(name, false, std::string("accepted ") + c.what);
+            return;
+        }
+    }
+
+    // A valid view must still succeed, so the checks are not simply refusing
+    // everything.
+    if(!dev.createView(base, 16, 16, 3, v).ok){
+        result(name, false, "rejected a VALID view"); return;
+    }
+    result(name, true, "");
+}
+
+// requireElements reads the VIEW's length, not the base's. A kernel that asks
+// for more elements than the view holds must be rejected, even though the base
+// is large enough.
+static void test_view_size_check_uses_view_not_base(){
+    const char* name = "view: a kernel cannot read past the view's end";
+    emunpuDevice dev;
+    if(!dev.status().ok){ result(name, false, "no device"); return; }
+
+    DeviceHandle base, b, c;
+    if(!dev.allocate(64, 1, base).ok ||
+       !dev.allocate(64, 2, b).ok ||
+       !dev.allocate(64, 3, c).ok){
+        result(name, false, "allocate failed"); return;
+    }
+
+    DeviceHandle view;
+    if(!dev.createView(base, 0, 8, 4, view).ok){   // only 2 floats
+        result(name, false, "createView failed"); return;
+    }
+
+    // Ask VEC_ADD for 8 elements. The base has 16, the view has 2.
+    Error e = dev.dispatch({1, 3, view, b, c, 1, 8}, 5);
+    result(name, !e.ok, "kernel read 8 elements from a 2-element view");
+}
+
 int main(){
     std::printf("Unit tests: host API + kernel numerics\n");
     std::printf("--------------------------------------\n");
@@ -1833,6 +2192,17 @@ int main(){
     test_transpose_values();
 
     test_leak_warn_and_free_lets_run_finish();
+
+    // VIEW support (HAL only). Step 2 of the view design.
+    test_view_upload_hits_only_its_window();
+    test_view_download_reads_its_window();
+    test_view_as_kernel_output();
+    test_view_as_kernel_input();
+    test_freeing_a_view_does_not_release_base_memory();
+    test_view_of_a_view_flattens();
+    test_view_of_a_view_records_the_real_base();
+    test_view_bad_ranges_rejected();
+    test_view_size_check_uses_view_not_base();
 
     test_setInput_negative_slot();   // keep last
 

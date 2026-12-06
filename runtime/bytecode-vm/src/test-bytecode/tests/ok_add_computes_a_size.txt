@@ -1,0 +1,12 @@
+.version 1
+.input 0 16 in0
+// ADD must really add, not just succeed.
+// r0 starts at 4 and gains 12, so the COPY_H2D size is 16. If ADD wrote the
+// wrong value, the copy size stops matching the declared slot and the run
+// fails -- so a PASS here proves the arithmetic, not only the opcode.
+ALLOC 16
+SET 0 4
+ADD 0 12
+COPY_H2D 0 0 @0
+FREE 0
+EOF
