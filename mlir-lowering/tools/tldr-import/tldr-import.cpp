@@ -3,11 +3,17 @@
 // Phase 2's minimal slice targets (a function body made of plain Assign
 // statements whose right-hand side is a single BuiltinCall). Anything else
 // is a clean, named error -- never a silent misinterpretation.
+//
+// Builtins wired up: relu, softmax, silu, rmsnorm, add, mul, matmul,
+// embedding (-> tldr.gather) and mha_attention.
 
 #include "tldr/TldrDialect.h"
 #include "tldr/TldrOps.h"
 
+#include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
+#include "mlir/Dialect/Linalg/IR/Linalg.h"
+#include "mlir/Dialect/Tensor/IR/Tensor.h"
 #include "mlir/IR/Builders.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/MLIRContext.h"
@@ -71,6 +77,22 @@ Value lookupVariable(const json &node, const llvm::StringMap<Value> &symtab) {
   return it->second;
 }
 
+// The importer only supports a literal constant for a builtin's scalar
+// arguments right now -- `what` names the argument in the error message.
+double requireConstant(const json &node, const std::string &what) {
+  if (node.at("kind").get<std::string>() != "Constant")
+    die(what + " must be a literal constant right now, got AST kind '" +
+        node.at("kind").get<std::string>() + "'");
+  return node.at("value").get<double>();
+}
+
+int64_t requireConstantInt(const json &node, const std::string &what) {
+  double value = requireConstant(node, what);
+  if (value != static_cast<int64_t>(value))
+    die(what + " must be a whole number, got " + std::to_string(value));
+  return static_cast<int64_t>(value);
+}
+
 Value lowerBuiltinCall(OpBuilder &builder, Location loc, const json &call,
                         const llvm::StringMap<Value> &symtab) {
   std::string op = call.at("op").get<std::string>();
@@ -89,21 +111,109 @@ Value lowerBuiltinCall(OpBuilder &builder, Location loc, const json &call,
       die("softmax expects exactly 2 arguments, got " +
           std::to_string(args.size()));
     Value input = lookupVariable(args[0], symtab);
-    const json &axisArg = args[1];
-    if (axisArg.at("kind").get<std::string>() != "Constant")
-      die("the importer only supports a literal constant as softmax's "
-          "axis argument right now, got AST kind '" +
-          axisArg.at("kind").get<std::string>() + "'");
-    double axisValue = axisArg.at("value").get<double>();
-    if (axisValue != static_cast<int64_t>(axisValue))
-      die("softmax's axis argument must be a whole number, got " +
-          std::to_string(axisValue));
-    return builder.create<tldr::SoftmaxOp>(loc, input.getType(), input,
-                                            static_cast<int64_t>(axisValue));
+    int64_t axis = requireConstantInt(args[1], "softmax's axis argument");
+    return builder.create<tldr::SoftmaxOp>(loc, input.getType(), input, axis);
+  }
+
+  if (op == "silu") {
+    if (args.size() != 1)
+      die("silu expects exactly 1 argument, got " +
+          std::to_string(args.size()));
+    Value input = lookupVariable(args[0], symtab);
+    return builder.create<tldr::SiluOp>(loc, input.getType(), input);
+  }
+
+  if (op == "rmsnorm") {
+    if (args.size() != 3)
+      die("rmsnorm expects exactly 3 arguments, got " +
+          std::to_string(args.size()));
+    Value input = lookupVariable(args[0], symtab);
+    Value gamma = lookupVariable(args[1], symtab);
+    double eps = requireConstant(args[2], "rmsnorm's epsilon argument");
+    return builder.create<tldr::RmsNormOp>(
+        loc, input.getType(), input, gamma,
+        builder.getF32FloatAttr(static_cast<float>(eps)));
+  }
+
+  if (op == "add" || op == "mul") {
+    if (args.size() != 2)
+      die(op + " expects exactly 2 arguments, got " +
+          std::to_string(args.size()));
+    Value a = lookupVariable(args[0], symtab);
+    Value b = lookupVariable(args[1], symtab);
+    if (a.getType() != b.getType())
+      die(op + "'s operands must have the same type");
+    if (op == "add")
+      return builder.create<arith::AddFOp>(loc, a, b);
+    return builder.create<arith::MulFOp>(loc, a, b);
+  }
+
+  if (op == "matmul") {
+    if (args.size() != 2)
+      die("matmul expects exactly 2 arguments, got " +
+          std::to_string(args.size()));
+    Value a = lookupVariable(args[0], symtab);
+    Value b = lookupVariable(args[1], symtab);
+    auto aType = llvm::cast<RankedTensorType>(a.getType());
+    auto bType = llvm::cast<RankedTensorType>(b.getType());
+    if (aType.getRank() != 2 || bType.getRank() != 2)
+      die("matmul only supports rank-2 tensors");
+    if (aType.getDimSize(1) != bType.getDimSize(0))
+      die("matmul operand shapes don't share a K dimension: " +
+          std::to_string(aType.getDimSize(1)) + " vs " +
+          std::to_string(bType.getDimSize(0)));
+    auto resultType = RankedTensorType::get(
+        {aType.getDimSize(0), bType.getDimSize(1)}, aType.getElementType());
+    Value init = builder.create<tensor::EmptyOp>(
+        loc, resultType.getShape(), resultType.getElementType());
+    return builder
+        .create<linalg::MatmulOp>(loc, TypeRange{resultType},
+                                   ValueRange{a, b}, ValueRange{init})
+        .getResult(0);
+  }
+
+  if (op == "embedding") {
+    if (args.size() != 2)
+      die("embedding expects exactly 2 arguments, got " +
+          std::to_string(args.size()));
+    // The DSL's order is (ids, weights); tldr.gather's is (table, indices)
+    // -- the opposite -- matching GATHER_OP's own buffer order, not the
+    // DSL's.
+    Value ids = lookupVariable(args[0], symtab);
+    Value weights = lookupVariable(args[1], symtab);
+    auto idsType = llvm::cast<RankedTensorType>(ids.getType());
+    auto weightsType = llvm::cast<RankedTensorType>(weights.getType());
+    if (idsType.getRank() != 1)
+      die("embedding's ids argument must be a rank-1 tensor");
+    if (weightsType.getRank() != 2)
+      die("embedding's weights argument must be a rank-2 tensor");
+    auto resultType = RankedTensorType::get(
+        {idsType.getDimSize(0), weightsType.getDimSize(1)},
+        weightsType.getElementType());
+    return builder.create<tldr::GatherOp>(loc, resultType, weights, ids);
+  }
+
+  if (op == "mha_attention") {
+    if (args.size() != 5)
+      die("mha_attention expects exactly 5 arguments, got " +
+          std::to_string(args.size()));
+    Value q = lookupVariable(args[0], symtab);
+    Value k = lookupVariable(args[1], symtab);
+    Value v = lookupVariable(args[2], symtab);
+    int64_t numHeads =
+        requireConstantInt(args[3], "mha_attention's num_heads argument");
+    int64_t causal =
+        requireConstantInt(args[4], "mha_attention's causal argument");
+    if (causal != 0 && causal != 1)
+      die("mha_attention's causal argument must be 0 or 1, got " +
+          std::to_string(causal));
+    return builder.create<tldr::MhaAttentionOp>(
+        loc, q.getType(), q, k, v, numHeads, static_cast<bool>(causal));
   }
 
   die("the importer does not lower builtin op '" + op +
-      "' yet (only relu/softmax are wired up so far)");
+      "' yet (only relu/softmax/silu/rmsnorm/add/mul/matmul/embedding/"
+      "mha_attention are wired up so far)");
 }
 
 } // namespace
@@ -128,6 +238,9 @@ int main(int argc, char **argv) {
   MLIRContext context;
   context.getOrLoadDialect<tldr::TldrDialect>();
   context.getOrLoadDialect<func::FuncDialect>();
+  context.getOrLoadDialect<linalg::LinalgDialect>();
+  context.getOrLoadDialect<tensor::TensorDialect>();
+  context.getOrLoadDialect<arith::ArithDialect>();
 
   OpBuilder builder(&context);
   Location loc = builder.getUnknownLoc();

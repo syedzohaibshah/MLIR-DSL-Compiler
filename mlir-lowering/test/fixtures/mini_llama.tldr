@@ -1,0 +1,77 @@
+mini_llama(
+    X : Tensor[f32, (3, 8)],
+    L0_Wq0 : Tensor[f32, (8, 4)],
+    L0_Wk0 : Tensor[f32, (8, 4)],
+    L0_Wv0 : Tensor[f32, (8, 4)],
+    L0_Wq1 : Tensor[f32, (8, 4)],
+    L0_Wk1 : Tensor[f32, (8, 4)],
+    L0_Wv1 : Tensor[f32, (8, 4)],
+    L0_Wo0 : Tensor[f32, (4, 8)],
+    L0_Wo1 : Tensor[f32, (4, 8)],
+    L0_AttnNorm : Tensor[f32, (8,)],
+    L0_FfnNorm : Tensor[f32, (8,)],
+    L0_W1 : Tensor[f32, (8, 16)],
+    L0_W3 : Tensor[f32, (8, 16)],
+    L0_W2 : Tensor[f32, (16, 8)],
+    L1_Wq0 : Tensor[f32, (8, 4)],
+    L1_Wk0 : Tensor[f32, (8, 4)],
+    L1_Wv0 : Tensor[f32, (8, 4)],
+    L1_Wq1 : Tensor[f32, (8, 4)],
+    L1_Wk1 : Tensor[f32, (8, 4)],
+    L1_Wv1 : Tensor[f32, (8, 4)],
+    L1_Wo0 : Tensor[f32, (4, 8)],
+    L1_Wo1 : Tensor[f32, (4, 8)],
+    L1_AttnNorm : Tensor[f32, (8,)],
+    L1_FfnNorm : Tensor[f32, (8,)],
+    L1_W1 : Tensor[f32, (8, 16)],
+    L1_W3 : Tensor[f32, (8, 16)],
+    L1_W2 : Tensor[f32, (16, 8)],
+    FinalNorm : Tensor[f32, (8,)],
+    OutputProj : Tensor[f32, (8, 16)],
+    Logits : Tensor[f32, (3, 16)]
+) -> [Logits] {
+    L0_Xn = rmsnorm(X, L0_AttnNorm, 0.00001)
+    L0_Q0 = matmul(L0_Xn, L0_Wq0)
+    L0_K0 = matmul(L0_Xn, L0_Wk0)
+    L0_V0 = matmul(L0_Xn, L0_Wv0)
+    L0_Q1 = matmul(L0_Xn, L0_Wq1)
+    L0_K1 = matmul(L0_Xn, L0_Wk1)
+    L0_V1 = matmul(L0_Xn, L0_Wv1)
+    L0_H0 = mha_attention(L0_Q0, L0_K0, L0_V0, 1, 1)
+    L0_H1 = mha_attention(L0_Q1, L0_K1, L0_V1, 1, 1)
+    L0_O0 = matmul(L0_H0, L0_Wo0)
+    L0_O1 = matmul(L0_H1, L0_Wo1)
+    L0_AttnOut = add(L0_O0, L0_O1)
+    L0_Resid1 = add(X, L0_AttnOut)
+    L0_Xn2 = rmsnorm(L0_Resid1, L0_FfnNorm, 0.00001)
+    L0_Gate = matmul(L0_Xn2, L0_W1)
+    L0_Up = matmul(L0_Xn2, L0_W3)
+    L0_GateAct = silu(L0_Gate)
+    L0_FfnMid = mul(L0_GateAct, L0_Up)
+    L0_FfnOut = matmul(L0_FfnMid, L0_W2)
+    L0_Out = add(L0_Resid1, L0_FfnOut)
+
+    L1_Xn = rmsnorm(L0_Out, L1_AttnNorm, 0.00001)
+    L1_Q0 = matmul(L1_Xn, L1_Wq0)
+    L1_K0 = matmul(L1_Xn, L1_Wk0)
+    L1_V0 = matmul(L1_Xn, L1_Wv0)
+    L1_Q1 = matmul(L1_Xn, L1_Wq1)
+    L1_K1 = matmul(L1_Xn, L1_Wk1)
+    L1_V1 = matmul(L1_Xn, L1_Wv1)
+    L1_H0 = mha_attention(L1_Q0, L1_K0, L1_V0, 1, 1)
+    L1_H1 = mha_attention(L1_Q1, L1_K1, L1_V1, 1, 1)
+    L1_O0 = matmul(L1_H0, L1_Wo0)
+    L1_O1 = matmul(L1_H1, L1_Wo1)
+    L1_AttnOut = add(L1_O0, L1_O1)
+    L1_Resid1 = add(L0_Out, L1_AttnOut)
+    L1_Xn2 = rmsnorm(L1_Resid1, L1_FfnNorm, 0.00001)
+    L1_Gate = matmul(L1_Xn2, L1_W1)
+    L1_Up = matmul(L1_Xn2, L1_W3)
+    L1_GateAct = silu(L1_Gate)
+    L1_FfnMid = mul(L1_GateAct, L1_Up)
+    L1_FfnOut = matmul(L1_FfnMid, L1_W2)
+    L1_Out = add(L1_Resid1, L1_FfnOut)
+
+    FinalXn = rmsnorm(L1_Out, FinalNorm, 0.00001)
+    Logits = matmul(FinalXn, OutputProj)
+}

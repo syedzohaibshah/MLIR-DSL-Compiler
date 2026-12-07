@@ -1,0 +1,7 @@
+embedding_kernel(
+    Ids : Tensor[f32, (1,)],
+    Table : Tensor[f32, (4, 4)],
+    Out : Tensor[f32, (1, 4)]
+) -> [Out] {
+    Out = embedding(Ids, Table)
+}

@@ -1,0 +1,76 @@
+{
+    "body": [
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 6,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 6,
+                "name": "Out"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 6,
+                        "name": "Ids"
+                    },
+                    {
+                        "col": 26,
+                        "kind": "Variable",
+                        "line": 6,
+                        "name": "Table"
+                    }
+                ],
+                "col": 11,
+                "kind": "BuiltinCall",
+                "line": 6,
+                "op": "embedding"
+            }
+        }
+    ],
+    "col": 1,
+    "funcname": "embedding_kernel",
+    "line": 1,
+    "params": [
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 2,
+            "name": "Ids",
+            "shape": [
+                1
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 3,
+            "name": "Table",
+            "shape": [
+                4,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "dtype": "f32",
+            "kind": "Parameter",
+            "line": 4,
+            "name": "Out",
+            "shape": [
+                1,
+                4
+            ]
+        }
+    ],
+    "returns": [
+        "Out"
+    ]
+}
