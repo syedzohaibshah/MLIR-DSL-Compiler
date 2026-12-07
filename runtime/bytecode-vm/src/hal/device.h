@@ -31,6 +31,7 @@ public:
     // the handle stays unique. The VM indexes its buffer table by handle and
     // verifies this on every ALLOC. See doc/validation-design.md section 7.
     virtual Error allocate(int size,int line,DeviceHandle& out_handle)=0;
+    virtual Error createView(DeviceHandle handle, int64_t offset, int64_t length, int line, DeviceHandle& out_handle)=0;
     virtual Error free(DeviceHandle handle,int line)=0;
     virtual Error upload(DeviceHandle handle, const void* src, int size, int line)=0;
     virtual Error download(DeviceHandle handle, void* dst, int size, int line) =0;

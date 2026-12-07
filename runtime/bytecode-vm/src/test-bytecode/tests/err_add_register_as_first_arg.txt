@@ -1,0 +1,7 @@
+.version 1
+// ADD's first argument is a REG_ID, so it must be a literal register number.
+// "@0" is rejected by the verifier (rule R8), the same as SET, INC and DEC.
+// This keeps ADD consistent with the opcodes it sits next to.
+SET 0 1
+ADD @0 1
+EOF

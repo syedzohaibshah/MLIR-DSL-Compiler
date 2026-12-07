@@ -1,0 +1,6 @@
+.version 1
+// Negative overflow, the case INC can never reach. r0 is INT_MIN and the
+// addend is negative. The check must test both directions, not only INT_MAX.
+SET 0 -2147483648
+ADD 0 -1
+EOF

@@ -1,0 +1,11 @@
+.version 1
+// Two cases the literal form does not reach:
+//   - the addend is a register (@1), not a literal
+//   - the addend is negative, so ADD subtracts
+// r0 = 20, r1 = -4  ->  r0 becomes 16, which is a valid ALLOC size.
+SET 0 20
+SET 1 -4
+ADD 0 @1
+ALLOC @0
+FREE 0
+EOF

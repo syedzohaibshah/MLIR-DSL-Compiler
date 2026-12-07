@@ -1,0 +1,14 @@
+.version 1
+// The pattern VIEW_MOVE will need (design doc 3.5 and 3.8): one register
+// holds a byte offset and ADD steps it by one row at each iteration.
+// r0 = offset, r1 = rows left. 4 rows of 16 bytes -> r0 ends at 64.
+// This is the reason ADD exists: INC alone cannot step by 16.
+// Indices are 0-based. ADD is 3, DEC is 4, COND_BR is 5.
+ALLOC 64
+SET 0 0
+SET 1 4
+ADD 0 16
+DEC 1
+COND_BR 1 6 3
+FREE 0
+EOF

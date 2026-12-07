@@ -50,6 +50,9 @@ So `PASS` always means "behaved as the name promised", for both kinds.
   use-after-free, many allocs.
 - **E. Copy** — size mismatch, bad input slot, bad buffer, valid round trip.
 - **F. Registers** — read before set, negative id, set/inc/dec, `@reg` indirection.
+- **F2. `ADD`** — overflow and underflow (literal and `@N`), unset register,
+  wrong arity, `@N` as the first argument, plus three real uses: a computed
+  copy size, a negative addend, and a byte offset stepped in a loop.
 - **G. Control flow** — `BR` out of range, `COND_BR` target/register, forward
   skip, a real countdown loop, and an infinite loop (must hit the step limit).
 - **H. LAUNCH / kernels** — unknown op, wrong shape, bad buffer, truncated
@@ -81,6 +84,31 @@ code and decide what the VM SHOULD do.
 
 Note on `err_loop_infinite.txt`: the step limit is 1e8, so this test runs for a
 while before it stops. Expect a short wait.
+
+## The `ADD` tests
+
+`ADD reg value` was added for the `VIEW` work: the VM had `SET`, `INC` and
+`DEC`, so it could not step a byte offset by a row size. See
+`doc/view-instruction-design.md` section 3.5.
+
+| File | What it checks | Why it matters |
+|------|----------------|----------------|
+| `ok_add_computes_a_size.txt` | The result is used as a `COPY_H2D` size | Proves `ADD` computes, not only that it returns ok |
+| `ok_add_register_and_negative.txt` | Addend is `@N`, and it is negative | `ADD` must also subtract |
+| `ok_add_walks_an_offset_loop.txt` | 4 iterations stepping 16 bytes | The exact pattern `VIEW_MOVE` will use |
+| `err_add_overflow.txt` | `INT_MAX + 1` | A wrapped offset would address outside its buffer |
+| `err_add_underflow.txt` | `INT_MIN + (-1)` | The direction `INC` can never reach |
+| `err_add_overflow_indirect.txt` | Two big values, addend in `@N` | The verifier cannot see this; the VM must |
+| `err_add_unset_register.txt` | `ADD` before any `SET` | Same rule as `COND_BR` |
+| `err_add_register_as_first_arg.txt` | `ADD @0 1` | Rule R8: `REG_ID` is literal-only |
+| `err_add_one_arg.txt` | `ADD 0` | Arity |
+| `err_add_bad_register_id.txt` | `ADD 999 1` | `REG_ID` range |
+
+**Why the overflow tests matter more than they look.** A register holds a byte
+offset. If `ADD` wrapped silently, the offset would become a large negative
+number, and the `VIEW` built on it would point outside its base. The range
+check in `createView` would catch that one — but only because it tests the
+sign first. Do not rely on a second layer to catch a first-layer bug.
 
 ## A design note (learned earlier)
 

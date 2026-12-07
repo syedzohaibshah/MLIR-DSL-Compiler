@@ -1,0 +1,8 @@
+.version 1
+// The same overflow, with the addend in a register instead of a literal.
+// The verifier cannot see this one: @1's value is known only at run time.
+// This proves the check lives in the VM, not only in the verifier.
+SET 0 2000000000
+SET 1 2000000000
+ADD 0 @1
+EOF

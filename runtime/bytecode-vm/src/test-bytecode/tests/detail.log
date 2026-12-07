@@ -1,3 +1,24 @@
+===== err_add_bad_register_id.txt (exit 0) =====
+PASS  err_add_bad_register_id.txt  ->  ERROR: register id not found (line 3)
+
+===== err_add_one_arg.txt (exit 0) =====
+PASS  err_add_one_arg.txt  ->  ERROR: opcode ADD expects 2 arguments, but got 1 (line 4)
+
+===== err_add_overflow.txt (exit 0) =====
+PASS  err_add_overflow.txt  ->  ERROR: register value overflow/underflow (line 7)
+
+===== err_add_overflow_indirect.txt (exit 0) =====
+PASS  err_add_overflow_indirect.txt  ->  ERROR: register value overflow/underflow (line 7)
+
+===== err_add_register_as_first_arg.txt (exit 0) =====
+PASS  err_add_register_as_first_arg.txt  ->  ERROR: opcode ADD argument 0 must be a literal, but got a register (line 6)
+
+===== err_add_underflow.txt (exit 0) =====
+PASS  err_add_underflow.txt  ->  ERROR: register value overflow/underflow (line 5)
+
+===== err_add_unset_register.txt (exit 0) =====
+PASS  err_add_unset_register.txt  ->  ERROR: register id not found (line 4)
+
 ===== err_alloc_negative.txt (exit 0) =====
 PASS  err_alloc_negative.txt  ->  ERROR: opcode ALLOC argument 0 must be in (0, 268435456], but got -4 (line 2)
 
@@ -140,6 +161,25 @@ PASS  err_reg_set_negative_id.txt  ->  ERROR: opcode SET argument 0 must be in [
 [emunpu] alloc buffer 1 (16 bytes)
 [emunpu] freed buffer with tensor id:1
 PASS  err_use_after_free.txt  ->  ERROR: buffer 0 was already freed (line 5)
+
+===== ok_add_computes_a_size.txt (exit 0) =====
+[emunpu] alloc buffer 1 (16 bytes)
+[emunpu] host to device copy with tensor_id: 1 (16 bytes)
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_add_computes_a_size.txt  ->  ok
+
+===== ok_add_register_and_negative.txt (exit 0) =====
+[emunpu] alloc buffer 1 (16 bytes)
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_add_register_and_negative.txt  ->  ok
+
+===== ok_add_walks_an_offset_loop.txt (exit 0) =====
+[emunpu] alloc buffer 1 (64 bytes)
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_add_walks_an_offset_loop.txt  ->  ok
 
 ===== ok_alloc_free_many.txt (exit 0) =====
 [emunpu] alloc buffer 1 (16 bytes)

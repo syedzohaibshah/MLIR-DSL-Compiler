@@ -1,0 +1,8 @@
+.version 1
+// Positive overflow. r0 is INT_MAX; adding 1 cannot fit in an int.
+// The VM must report an error, not wrap to INT_MIN. Wrapping would turn a
+// byte offset into a large negative number, and a VIEW built on it would
+// point outside its base.
+SET 0 2147483647
+ADD 0 1
+EOF

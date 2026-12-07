@@ -352,6 +352,23 @@ Error VM::dispatch(const std::string& name, const std::vector<Arg>& args, int li
         next_index = index+1;
         return ok();
     }
+    else if(name=="ADD" && args.size()==2){//id and value/reg
+
+        int add_value;
+        RETURN_IF_ERROR(resolveValue(args[1], add_value, line_number));
+
+        int reg_value;
+        RETURN_IF_ERROR(readRegister(args[0].value,reg_value,line_number));
+
+        // Check for overflow/underflow before performing the addition. If adding add_value to reg_value would exceed the limits of an int, return an error.
+        if((add_value>0 && reg_value>(INT_MAX-add_value)) || (add_value<0 && reg_value<(INT_MIN-add_value))){
+            return makeError("register value overflow/underflow", line_number);
+        }
+
+        RETURN_IF_ERROR(writeRegister(args[0].value,reg_value+add_value,line_number));
+        next_index = index+1;
+        return ok();
+    }
     else if (name=="BR" && args.size()==1){
         //just jump to the target_index
 
