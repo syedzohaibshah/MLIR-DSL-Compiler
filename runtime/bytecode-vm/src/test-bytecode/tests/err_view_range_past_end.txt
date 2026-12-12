@@ -1,0 +1,7 @@
+.version 1
+// E3. The range runs past the end of the base: 24 + 16 > 32.
+// The VM must reject this before it calls the device.
+ALLOC 32
+VIEW 0 24 16
+FREE 0
+EOF

@@ -1,0 +1,16 @@
+.version 1
+.input 0 16 in0
+.output 0 16 out0
+// A view used like any other buffer: COPY_H2D writes through it, COPY_D2H
+// reads back through it. Design decision 1: "at the use site, a view and a
+// buffer are the same". No instruction here asks which it is.
+//
+// The view covers the whole 16-byte buffer, so the copies match the declared
+// slot sizes. Handles: 0 = buffer, 1 = view.
+ALLOC 16
+VIEW 0 0 16
+COPY_H2D 1 0 16
+COPY_D2H 0 1 16
+FREE 1
+FREE 0
+EOF

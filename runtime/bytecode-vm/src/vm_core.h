@@ -17,7 +17,11 @@
 struct BufferSlot {
     int  size;   // bytes ALLOC asked for
     bool live;
-    int  alloc_line;
+    int  alloc_line_number; 
+    int    base;        // -1 = real buffer; else the REAL buffer it views
+    int64_t offset;      // byte offset in base; 0 for a real buffer
+    int  view_count;  // live views of this buffer; 0 for a view
+
 };
 
 // What execute() does with a buffer still live at the end of a run.
@@ -58,6 +62,7 @@ private:
     // see device.h). Never shrinks, so the live count is counted, not derived.
     std::vector<BufferSlot> buffers;
     int live_buffer_count = 0; 	//How many are live buffers right now. Grows and shrinks.
+    int live_view_count=0;
     LeakPolicy leak_policy = LeakPolicy::STRICT;
 
     // Runs at the end of execute(). Handles every buffer still live (see LeakPolicy).
@@ -65,10 +70,15 @@ private:
 
     // Device-independent buffer checks (rule D7).
     Error allocateBuffer(int size, int line_number);
+    Error allocateView(int buffer_id, int offset, int length,int line_number);
     Error freeBuffer(int handle, int line_number);
+
+    // E7 reporting: the handle of the first live view of `base`, or -1.
+    int firstLiveViewOf(int base) const;
     // Confirms the handle names a live buffer, and gives back its size.
     Error checkBuffer(int handle, int& out_size, int line_number) const;
     Error checkSize(int size, int line) const;
+    Error checkCaps(int line_number);
 
     // Checks the bound signature: `slot` is declared in `decls`, and `size` equals
     // its declared bytes.

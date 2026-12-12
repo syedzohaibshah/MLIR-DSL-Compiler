@@ -1,0 +1,6 @@
+.version 1
+// Arity. VIEW takes exactly three operands: base, offset, length.
+ALLOC 32
+VIEW 0 8
+FREE 0
+EOF

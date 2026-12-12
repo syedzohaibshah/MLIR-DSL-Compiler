@@ -1,0 +1,7 @@
+.version 1
+// A negative base handle. checkBuffer's lower bound must hold, or the VM
+// indexes its own vector out of range.
+ALLOC 32
+VIEW -1 0 16
+FREE 0
+EOF

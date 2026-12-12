@@ -1,0 +1,11 @@
+.version 1
+// E7, the releasing half. The check must be a counter, not a flag.
+//
+// The base gains a view, then loses it. view_count goes 0 -> 1 -> 0, so the
+// base becomes free-able again. If freeBuffer used a bool instead of a count,
+// or never decremented, this file would fail.
+ALLOC 32
+VIEW 0 0 16
+FREE 1
+FREE 0
+EOF

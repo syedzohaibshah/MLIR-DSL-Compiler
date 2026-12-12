@@ -1,0 +1,7 @@
+.version 1
+// E4. The offset must be a multiple of 4, or the view starts in the middle of
+// a float and every kernel reading it gets shifted bytes.
+ALLOC 32
+VIEW 0 2 8
+FREE 0
+EOF

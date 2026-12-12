@@ -86,3 +86,13 @@ The `err_` files pass today when the copy is rejected for any reason. After the 
 ## Tests that are not here
 
 Some issues cannot be reached from a bytecode file, because `test_runner` does not call `getOutput` or the signature checks in `setInput`. Those are in `src/unit_tests.cpp`. Run them with `./build/unit_tests`.
+
+## G. `VIEW` lifetime rules -- moved out
+
+Section G held three files for the `FREE` rules around views (E7, E8, E15).
+Step 3c is done, so those files now live in `../tests/`. They are no longer
+gaps.
+
+One thing they still cannot do: read `live_buffer_count` and `live_view_count`.
+No instruction exposes them, so a count that drifts stays invisible to every
+file here. The `leak_sweep_*` tests in `src/unit_tests.cpp` cover that.

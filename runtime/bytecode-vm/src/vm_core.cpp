@@ -177,17 +177,7 @@ Error VM::copyDeviceToHost(int dest_slot, int src, int size, int line_number) {
 // checks run once for every backend. See doc/validation-design.md section 7.
 
 Error VM::allocateBuffer(int size, int line_number){
-
-    // The stricter of the two caps wins. A device reporting 0 has no limit.
-    int device_cap = device->limits().max_live_buffers;
-    int cap = runtime_limits.MAX_LIVE_BUFFERS;
-    if(device_cap > 0 && device_cap < cap){
-        cap = device_cap;
-    }
-    if(live_buffer_count >= cap){
-        return makeError("too many live buffers (limit " + std::to_string(cap) +
-                         ") - a buffer is probably never freed", line_number);
-    }
+    RETURN_IF_ERROR(checkCaps(line_number));
 
     DeviceHandle handle;
     RETURN_IF_ERROR(device->allocate(size, line_number, handle));
@@ -200,9 +190,77 @@ Error VM::allocateBuffer(int size, int line_number){
                          line_number);
     }
 
-    buffers.push_back(BufferSlot{size, true, line_number});
+    buffers.push_back(BufferSlot{size, true, line_number, /*base*/ -1, /*offset*/ 0, /*view_count*/ 0});
     live_buffer_count++;
     return ok();
+}
+
+Error VM::allocateView(int buffer_id, int offset, int length, int line_number){
+
+
+    RETURN_IF_ERROR(checkCaps(line_number));
+
+    int buffer_size; //size of the buffer
+    RETURN_IF_ERROR(checkBuffer(buffer_id, buffer_size, line_number));
+
+
+      // Flatten (decision 4), the same step createView does in the HAL(emunpu_device.cpp). The two
+    // tables are separate: the HAL's flatten does not reach VM::buffers, and
+    // view_count must land on the REAL buffer or E7 stops protecting it.
+    // One step only -- every view was flattened when made, so its base is real.
+    if(buffers[buffer_id].base != -1){
+        offset   += buffers[buffer_id].offset;
+        buffer_id = buffers[buffer_id].base;
+
+    RETURN_IF_ERROR(checkBuffer(buffer_id, buffer_size, line_number));
+
+    }
+
+
+    if(offset < 0 ){
+        return makeError("offset " + std::to_string(offset) + " is out of bounds for buffer " + std::to_string(buffer_id),
+                         line_number);
+    }
+
+    if(length <= 0 || (int64_t)offset + (int64_t)length > (int64_t)buffer_size){
+        return makeError("length " + std::to_string(length) + " is out of bounds for buffer " + std::to_string(buffer_id),
+                         line_number);
+    }
+
+    const int alignment = device->limits().alignment_bytes;
+    if(alignment > 0 && (offset % alignment != 0 || length % alignment != 0)){
+        return makeError("VIEW offset " + std::to_string(offset) + " and length " +
+                         std::to_string(length) + " must be multiples of " +
+                         std::to_string(alignment), line_number);
+    }
+   
+    //    virtual Error createView(DeviceHandle handle, int64_t offset, int64_t length, int line, DeviceHandle& out_handle)=0;
+    DeviceHandle view_handle;
+    RETURN_IF_ERROR(device->createView(buffer_id, offset, length,line_number, view_handle)); 
+
+        if(view_handle != (int)buffers.size()){
+        return makeError("device returned handle " + std::to_string(view_handle) +
+                         ", expected " + std::to_string(buffers.size()) +
+                         " - Device must hand out handles in order and never reuse them",
+                         line_number);
+    }
+
+    buffers.push_back(BufferSlot{length, true,line_number, buffer_id, offset, /*view_count*/ 0}); 
+    buffers[buffer_id].view_count++;   // the BASE gains a view
+    live_view_count++;
+
+    return ok();
+}
+
+
+// for debugging only. Returns the handle of the first live view whose base is
+// `base`, or -1 if there is none. The caller already knows one exists, because
+// view_count is above 0; the scan is only to name it in the message.
+int VM::firstLiveViewOf(int base) const{
+    for(int h = 0; h < (int)buffers.size(); ++h){
+        if(buffers[h].live && buffers[h].base == base) return h;
+    }
+    return -1;   // unreachable while view_count is correct
 }
 
 Error VM::freeBuffer(int handle, int line_number){
@@ -210,6 +268,30 @@ Error VM::freeBuffer(int handle, int line_number){
     int size_unused; //freed buuffer size
     RETURN_IF_ERROR(checkBuffer(handle, size_unused, line_number));
 
+    if(buffers[handle].base != -1){
+
+        // This is a view. The base buffer loses a view.
+        // A view of a view is impossible: allocateView flattens, so base is real.
+      
+        int base = buffers[handle].base;
+        RETURN_IF_ERROR(device->free(handle, line_number));
+        buffers[base].view_count--;
+        live_view_count--;
+        buffers[handle].live = false;
+
+        return ok();
+    }
+
+    //  A base whose bytes a live view still names must not be freed: the
+    // arena range would return to the free list under a live handle.
+    if(buffers[handle].view_count > 0){
+        return makeError("buffer " + std::to_string(handle) + " has " +
+                         std::to_string(buffers[handle].view_count) +
+                         " live view(s), the first at handle " +
+                         std::to_string(firstLiveViewOf(handle)) + " (line " +
+                         std::to_string(buffers[firstLiveViewOf(handle)].alloc_line_number) +
+                         "). Free the views first", line_number);
+    }
     RETURN_IF_ERROR(device->free(handle, line_number));
 
     // Mark dead, never erase: the index must keep matching the handle.
@@ -217,20 +299,40 @@ Error VM::freeBuffer(int handle, int line_number){
     live_buffer_count--;
     return ok();
 }
-
+//check all the views and buffers that are still live at the end of the run.
+// If any are still live, return an error or free them based on the leak policy.
 Error VM::handleLiveBuffers(){
+//for views
+      for(int handle = 0; handle < (int)buffers.size(); ++handle){
+        const BufferSlot& slot = buffers[handle];
+        if(!slot.live) continue;
+        if(buffers[handle].base == -1) continue; //skip real buffers
+     
+
+        if(leak_policy == LeakPolicy::STRICT){
+            return makeError("view " + std::to_string(handle) + " (" + std::to_string(slot.size) +
+                             " bytes) was allocated here and never freed", slot.alloc_line_number);
+        }
+        std::cerr << "Warning: view " << handle << " (" << slot.size
+                  << " bytes) was never freed; freeing it at the end of the run" << std::endl;
+        RETURN_IF_ERROR(freeBuffer(handle, slot.alloc_line_number));
+    }
+
+//for real buffers
     for(int handle = 0; handle < (int)buffers.size(); ++handle){
         const BufferSlot& slot = buffers[handle];
         if(!slot.live) continue;
+        if(slot.base != -1) continue; //skip views
 
         if(leak_policy == LeakPolicy::STRICT){
             return makeError("buffer " + std::to_string(handle) + " (" + std::to_string(slot.size) +
-                             " bytes) was allocated here and never freed", slot.alloc_line);
+                             " bytes) was allocated here and never freed", slot.alloc_line_number);
         }
         std::cerr << "Warning: buffer " << handle << " (" << slot.size
                   << " bytes) was never freed; freeing it at the end of the run" << std::endl;
-        RETURN_IF_ERROR(freeBuffer(handle, slot.alloc_line));
+        RETURN_IF_ERROR(freeBuffer(handle, slot.alloc_line_number));
     }
+
     return ok();
 }
 
@@ -250,6 +352,27 @@ Error VM::checkBuffer(int handle, int& out_size, int line_number) const{
     return ok();
 }
 
+
+ Error VM::checkCaps(int line_number){
+
+  // The stricter of the two caps wins. A device reporting 0 has no limit.
+    int device_cap = device->limits().max_live_buffers;
+    int cap = runtime_limits.MAX_LIVE_HANDLES;
+    if(device_cap > 0 && device_cap < cap){
+        cap = device_cap;
+    }
+    // Buffers and views share ONE budget on purpose: emunpu holds both kinds in
+    // a single descs[] table, so the device limit counts DESCRIPTORS
+    if(live_buffer_count + live_view_count >= cap){
+        return makeError("too many live handles: " + std::to_string(live_buffer_count) +
+                         " buffers + " + std::to_string(live_view_count) +
+                         " views (limit " + std::to_string(cap) +
+                         ") - a handle is probably never freed", line_number);
+    }
+
+    return ok();
+
+ }
 // REG_ID and TARGET arguments reach here only as literals: verifyProgram
 // rejects `@` on them before execute() starts the dispatch loop (rule R8).
 Error VM::dispatch(const std::string& name, const std::vector<Arg>& args, int line_number,int index,int opcode_size, int& next_index){
@@ -393,6 +516,27 @@ Error VM::dispatch(const std::string& name, const std::vector<Arg>& args, int li
 
         return ok();
 
+    }
+    else if(name=="VIEW" && args.size()==3){//base_buffer_id, offset ,length
+
+        int buffer_id;
+        RETURN_IF_ERROR(resolveValue(args[0], buffer_id, line_number));
+
+        int offset;
+        RETURN_IF_ERROR(resolveValue(args[1], offset, line_number));
+
+        int length;
+        RETURN_IF_ERROR(resolveValue(args[2], length, line_number));
+
+
+
+
+        RETURN_IF_ERROR(allocateView(buffer_id, offset, length,line_number));
+
+
+        
+        next_index = index+1;
+        return ok();
     }
     else if(name=="EOF" && args.size()==0){
         std::cout<<"End of file"<<std::endl;

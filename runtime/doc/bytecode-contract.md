@@ -116,6 +116,7 @@ Each operand has a kind:
 | `SET reg value` | id, value | Writes `value` into register `reg`. |
 | `INC reg` | id | Adds 1 to register `reg`. |
 | `DEC reg` | id | Subtracts 1 from register `reg`. |
+| `VIEW base offset length` | value, value, value | Makes a handle naming bytes `offset` to `offset + length - 1` of buffer `base`. The new handle gets the next id, exactly like `ALLOC`. All three operands may be `@N`. |
 | `ADD reg value` | id, value | Adds `value` to register `reg`. `value` may be negative, and may be `@N`. Overflow and underflow are errors (R14). |
 | `BR target` | id | Jumps to instruction `target`. |
 | `COND_BR reg if_zero if_nonzero` | id, id, id | If register `reg` holds 0, jumps to `if_zero`. If not, jumps to `if_nonzero`. |
@@ -124,6 +125,24 @@ Each operand has a kind:
 A register must be written with `SET` before it is read.
 
 `ADD` exists because `INC` and `DEC` step by 1 only. A byte offset has to move by a row size, so the `VIEW` work needs it. See `view-instruction-design.md` section 3.5. There is no `MUL`: no case needs one yet.
+
+### 4.1 Views
+
+A view is a handle into another buffer's bytes. It owns no memory.
+
+| | Buffer | View |
+|---|---|---|
+| Made by | `ALLOC size` | `VIEW base offset length` |
+| Owns memory | yes | no |
+| Read and write | yes | **yes**, both |
+| Valid in `COPY_H2D`, `COPY_D2H`, `LAUNCH` | yes | yes |
+| `FREE` does | releases the memory | drops the handle only |
+
+**No instruction asks whether a handle is a view.** A view is used exactly like a buffer. This is the point of the design.
+
+A view of a view is legal. The offsets add, and the new view records the real buffer as its base.
+
+Rules R15 to R18 below apply to views. See `view-instruction-design.md` for the full design.
 
 ## 5. LAUNCH on emunpu
 
@@ -295,6 +314,10 @@ device-independent. A new op_id therefore needs no verifier change — only a ta
 | R12 | Every declared input is read by a `COPY_H2D`. Every declared output is written by a `COPY_D2H`. The runtime checks this at `EOF`, so it also sees slots that use `@N`. | implemented | An unused declaration usually means a lowering bug. |
 | R13 | No `LAUNCH` argument is negative. Every `LAUNCH` scalar obeys the range of its **kind**: a `DIM` is at least 1, a `FLAG` is 0 or 1, a `PARAM` is any value. See [Scalar kinds](#52-scalar-kinds). | implemented | A zero-size tensor cannot be allocated (R1), so a zero `DIM` is almost always a lowering bug. A `FLAG` is a mode, so 0 is valid. The verifier checks literals; the run checks `@N` values against the op's signature row. |
 | R14 | `ADD` must not overflow or underflow an `int`. The runtime rejects the instruction and does not write the register. | implemented | A register holds a byte offset. A wrapped offset becomes a large negative number, and a `VIEW` built on it would address outside its buffer. |
+| R15 | A `VIEW` offset is 0 or greater, its length is greater than 0, and `offset + length` is not past the end of the base. | implemented | A view that reaches past its base would read or write another buffer's bytes. |
+| R16 | A `VIEW` offset and length are both multiples of 4. | implemented | emunpu stores every buffer as fp32. A view must not split a float. |
+| R17 | Free every view of a buffer before you free the buffer. | implemented | Freeing the base first returns its bytes to the allocator while a live handle still names them. |
+| R18 | A view counts against the live-handle limit, the same as a buffer. | implemented | emunpu keeps buffers and views in one descriptor table of 1024 entries. |
 
 ## 7. Limits
 
@@ -303,7 +326,7 @@ device-independent. A new op_id therefore needs no verifier change — only a ta
 | Registers | ids 0 to 1023 | implemented |
 | Input slots | 0 to 255 | implemented |
 | Output slots | 0 to 255 | implemented |
-| Live buffers | 4096 (or the device's cap, if lower) | implemented |
+| Live handles, buffers **and** views together | 4096 (or the device's cap, if lower; emunpu: 1024) | implemented |
 | Single `ALLOC` | 256 MB (emunpu device memory) | implemented (by the device) |
 | Total live device memory | 256 MB | implemented (by the device) |
 | Instructions run in one program | 100,000,000 | implemented |

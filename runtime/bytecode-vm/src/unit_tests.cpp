@@ -1763,6 +1763,160 @@ static void test_leak_warn_and_free_lets_run_finish(){
     result(name, e.ok, e.msg);
 }
 
+// ============================================================================
+// VIEW through the VM (bytecode path). Step 3 of the view design.
+//
+// The HAL tests above call emunpuDevice directly. These run whole programs, so
+// they cover VM::allocateView: the flatten, the range and alignment checks,
+// the handle-contract check and the view_count book-keeping.
+// ============================================================================
+
+// The flatten (decision 4), with a NON-ZERO parent offset -- the only shape
+// that catches a size check run against the parent instead of the real buffer.
+//
+//   handle 0: 64 bytes
+//   handle 1: VIEW 0 48 16   the last 16 bytes
+//   handle 2: VIEW 1 0 16    all of handle 1 -> offset 48 in handle 0
+//
+// 48 + 16 == 64, so this fits exactly. If the check used handle 1's size (16),
+// it would compute 48 + 16 > 16 and reject a legal program.
+static void test_vm_view_of_view_uses_the_real_buffer_size(){
+    const char* name = "vm view: a view of a view is sized against the real buffer";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {64},        1),
+        op("VIEW",  {0, 48, 16}, 2),
+        op("VIEW",  {1,  0, 16}, 3),
+        op("FREE",  {2},         4),
+        op("FREE",  {1},         5),
+        op("FREE",  {0},         6),
+        op("EOF",   {},          7),
+    };
+    Error e = vm.execute(prog);
+    result(name, e.ok, e.msg);
+}
+
+// A view of a view whose flattened range really does run past the end must
+// still be rejected. This is the other half of the test above: together they
+// show the check uses the real buffer's size, not that it was simply removed.
+//
+//   handle 1: VIEW 0 48 16   -> offset 48 in a 64-byte buffer
+//   handle 2: VIEW 1 8 16    -> flattens to offset 56, length 16 -> 72 > 64
+static void test_vm_view_of_view_past_the_end_rejected(){
+    const char* name = "vm view: a flattened range past the end is rejected";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);   // the run stops early; let it clean up
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {64},        1),
+        op("VIEW",  {0, 48, 16}, 2),
+        op("VIEW",  {1,  8, 16}, 3),   // 48 + 8 + 16 = 72 > 64
+        op("EOF",   {},          4),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM accepted a view running 8 bytes past its buffer");
+}
+
+// E4: an unaligned offset must not reach the device. A view that starts
+// mid-float makes every kernel reading it return shifted bytes.
+static void test_vm_view_unaligned_offset_rejected(){
+    const char* name = "vm view: an unaligned offset is rejected";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},      1),
+        op("VIEW",  {0, 2, 8}, 2),   // 2 is not a multiple of 4
+        op("EOF",   {},        3),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM accepted an offset of 2 bytes");
+}
+
+// E1: a negative offset. The sign check must run BEFORE the alignment check.
+// In C++ -4 % 4 is 0, so an alignment test alone would let this through and
+// the view would point before the start of the buffer.
+static void test_vm_view_negative_offset_rejected(){
+    const char* name = "vm view: a negative offset is rejected";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),
+        op("VIEW",  {0, -4, 8}, 2),   // -4 % 4 == 0, so alignment alone passes it
+        op("EOF",   {},         3),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM accepted a negative offset");
+}
+
+// E6: the base was freed before the VIEW. A view of dead memory would resolve
+// to an arena range the allocator has already taken back.
+static void test_vm_view_of_a_freed_buffer_rejected(){
+    const char* name = "vm view: a view of a freed buffer is rejected";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),
+        op("FREE",  {0},        2),
+        op("VIEW",  {0, 0, 16}, 3),
+        op("EOF",   {},         4),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM made a view of a freed buffer");
+}
+
+// A view is usable wherever a buffer is (decision 1): COPY_H2D writes through
+// it and COPY_D2H reads back through it, with no instruction asking which it
+// is. This is the VM-level mirror of the HAL's upload/download view tests.
+static void test_vm_view_round_trips_like_a_buffer(){
+    const char* name = "vm view: a view round-trips like a buffer";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 16 in0\n.output 0 16 out0\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+
+    float in[4] = {1.5f, 2.5f, 3.5f, 4.5f};
+    if(!vm.setInput(0, in, sizeof(in)).ok){ result(name, false, "setInput failed"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC",    {16},       1),
+        op("VIEW",     {0, 0, 16}, 2),
+        op("COPY_H2D", {1, 0, 16}, 3),   // host -> view
+        op("COPY_D2H", {0, 1, 16}, 4),   // view -> host
+        op("FREE",     {1},        5),
+        op("FREE",     {0},        6),
+        op("EOF",      {},         7),
+    };
+    Error e = vm.execute(prog);
+    if(!e.ok){ result(name, false, e.msg); return; }
+
+    float got[4] = {0, 0, 0, 0};
+    if(!vm.getOutput(0, got, sizeof(got)).ok){ result(name, false, "getOutput failed"); return; }
+
+    std::string why;
+    result(name, sameFloats(got, in, 4, why), why);
+}
+
 static void test_setInput_negative_slot(){
     const char* name = "setInput_rejects_negative_slot";
     emunpuDevice npu;
@@ -2134,6 +2288,234 @@ static void test_view_size_check_uses_view_not_base(){
     result(name, !e.ok, "kernel read 8 elements from a 2-element view");
 }
 
+// ---------------------------------------------------------------------------
+// handleLiveBuffers -- the end-of-run leak sweep. Step 3c of the view design.
+//
+// Two passes: views first, then buffers. The order is not cosmetic. E7 says a
+// buffer with a live view cannot be freed. A single pass that reaches the base
+// before the view hits E7, stops, and leaks the view it was sent to rescue.
+//
+// Under WARN_AND_FREE the sweep must free everything. Under STRICT it must
+// report the leak and free nothing.
+// ---------------------------------------------------------------------------
+
+// WARN_AND_FREE, the case that breaks a one-pass sweep. Handle 0 is the base
+// and comes first in handle order, but it cannot be freed until handle 1 goes.
+// ---------------------------------------------------------------------------
+// E17 -- the live-handle budget. Buffers and views share ONE cap, because
+// emunpu holds both kinds in a single descs[] table of 1024 entries.
+//
+// These tests set a tiny MAX_LIVE_HANDLES so the cap is reachable. The real
+// default is 4096 and no test program could reach it.
+// ---------------------------------------------------------------------------
+
+// A VIEW in a loop appends a handle every pass, exactly like ALLOC. Before the
+// E17 fix, allocateView had no cap at all and this program ran until the HAL
+// hit E16 with no line number to blame.
+static void test_budget_stops_a_view_loop(){
+    const char* name = "budget: VIEW is capped, not only ALLOC";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+
+    RuntimeLimits small;
+    small.MAX_LIVE_HANDLES = 4;          // 1 buffer + 3 views, then stop
+    VM vm(&npu, small);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {64},       1),
+        op("VIEW",  {0, 0, 16}, 2),
+        op("VIEW",  {0, 0, 16}, 3),
+        op("VIEW",  {0, 0, 16}, 4),   // the 4th handle: cap reached here
+        op("VIEW",  {0, 0, 16}, 5),   // must fail
+        op("EOF",   {},         6),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM made more views than the budget allows");
+}
+
+// The budget is ONE number over both kinds. Views must push buffers out, or a
+// program could hold 2*cap descriptors against a cap-sized table.
+static void test_budget_is_shared_between_views_and_buffers(){
+    const char* name = "budget: views and buffers share one cap";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+
+    RuntimeLimits small;
+    small.MAX_LIVE_HANDLES = 3;
+    VM vm(&npu, small);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    // Two views fill the budget to 3. The ALLOC must then fail. With two
+    // separate counters it would succeed, because live_buffer_count is 1.
+    std::vector<opcode> prog = {
+        op("ALLOC", {64},       1),
+        op("VIEW",  {0, 0, 16}, 2),
+        op("VIEW",  {0, 0, 16}, 3),
+        op("ALLOC", {64},       4),   // must fail: 3 handles are already live
+        op("EOF",   {},         5),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "an ALLOC passed while views already filled the budget");
+}
+
+// Freeing must give the budget back. Without this the cap is a one-way ratchet
+// and a long program fails for no reason.
+static void test_budget_is_released_by_free(){
+    const char* name = "budget: freeing a view returns its handle to the budget";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+
+    RuntimeLimits small;
+    small.MAX_LIVE_HANDLES = 3;
+    VM vm(&npu, small);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    // Make a view, free it, make another. The second VIEW only fits if the
+    // first FREE decremented live_view_count.
+    std::vector<opcode> prog = {
+        op("ALLOC", {64},       1),
+        op("VIEW",  {0, 0, 16}, 2),
+        op("FREE",  {1},        3),
+        op("VIEW",  {0, 0, 16}, 4),
+        op("FREE",  {2},        5),
+        op("FREE",  {0},        6),
+        op("EOF",   {},         7),
+    };
+    Error e = vm.execute(prog);
+    result(name, e.ok, "the budget was not released on free: " + e.msg);
+}
+
+static void test_leak_sweep_frees_a_view_before_its_base(){
+    const char* name = "leak sweep: WARN_AND_FREE frees a view before its base";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    // Nothing is freed. The sweep must clean up both, in the right order.
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),
+        op("VIEW",  {0, 0, 16}, 2),
+        op("EOF",   {},         3),
+    };
+    Error e = vm.execute(prog);
+    result(name, e.ok, "the sweep failed: " + e.msg);
+}
+
+// The same shape, but with the view allocated first in handle order would be
+// impossible (a view needs its base). So instead: two bases, and the view of
+// the SECOND one. Pass one must still reach handle 2 before pass two frees 1.
+static void test_leak_sweep_handles_a_view_of_a_later_buffer(){
+    const char* name = "leak sweep: WARN_AND_FREE handles a view of the second buffer";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),   // handle 0, no views
+        op("ALLOC", {32},       2),   // handle 1, gains a view
+        op("VIEW",  {1, 0, 16}, 3),   // handle 2
+        op("EOF",   {},         4),
+    };
+    Error e = vm.execute(prog);
+    result(name, e.ok, "the sweep failed: " + e.msg);
+}
+
+// Mixed: some freed by hand, some left. The sweep must skip the dead slots and
+// still order the live ones correctly.
+static void test_leak_sweep_skips_already_freed_slots(){
+    const char* name = "leak sweep: WARN_AND_FREE skips slots the program freed";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),   // handle 0
+        op("VIEW",  {0, 0, 16}, 2),   // handle 1
+        op("ALLOC", {32},       3),   // handle 2
+        op("FREE",  {2},        4),   // handle 2 dies early
+        op("EOF",   {},         5),   // 0 and 1 leak
+    };
+    Error e = vm.execute(prog);
+    result(name, e.ok, "the sweep failed: " + e.msg);
+}
+
+// STRICT must refuse a leaked view, and must say "view", not "buffer".
+static void test_leak_sweep_strict_reports_a_leaked_view(){
+    const char* name = "leak sweep: STRICT reports a leaked view as a view";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    // STRICT is the default; set it so the test does not depend on that default.
+    vm.setLeakPolicy(LeakPolicy::STRICT);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),
+        op("VIEW",  {0, 0, 16}, 2),
+        op("FREE",  {0},        3),   // E7 blocks this, but the run never gets here
+        op("EOF",   {},         4),
+    };
+    Error e = vm.execute(prog);
+    if(e.ok){ result(name, false, "STRICT accepted a leaked view"); return; }
+
+    // Pass one runs first, so the message must name the view, not the base.
+    bool says_view = e.msg.find("view") != std::string::npos;
+    result(name, says_view, "STRICT reported the wrong kind: " + e.msg);
+}
+
+// STRICT with only a buffer leaked. The message must still say "buffer".
+static void test_leak_sweep_strict_reports_a_leaked_buffer(){
+    const char* name = "leak sweep: STRICT reports a leaked buffer as a buffer";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::STRICT);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),
+        op("VIEW",  {0, 0, 16}, 2),
+        op("FREE",  {1},        3),   // the view goes; the base leaks alone
+        op("EOF",   {},         4),
+    };
+    Error e = vm.execute(prog);
+    if(e.ok){ result(name, false, "STRICT accepted a leaked buffer"); return; }
+
+    bool says_buffer = e.msg.find("buffer") != std::string::npos;
+    result(name, says_buffer, "STRICT reported the wrong kind: " + e.msg);
+}
+
+// A program that frees everything itself must not trip the sweep under STRICT.
+// This is the control: without it the four tests above pass on a sweep that
+// rejects every program.
+static void test_leak_sweep_strict_accepts_a_clean_program(){
+    const char* name = "leak sweep: STRICT accepts a program that frees its views";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::STRICT);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC", {32},       1),
+        op("VIEW",  {0, 0, 16}, 2),
+        op("FREE",  {1},        3),   // the view first
+        op("FREE",  {0},        4),   // then the base
+        op("EOF",   {},         5),
+    };
+    Error e = vm.execute(prog);
+    result(name, e.ok, "STRICT rejected a clean program: " + e.msg);
+}
+
 int main(){
     std::printf("Unit tests: host API + kernel numerics\n");
     std::printf("--------------------------------------\n");
@@ -2202,7 +2584,26 @@ int main(){
     test_view_of_a_view_flattens();
     test_view_of_a_view_records_the_real_base();
     test_view_bad_ranges_rejected();
+
+    // VIEW through the VM (bytecode path). Step 3 of the view design.
+    test_vm_view_of_view_uses_the_real_buffer_size();
+    test_vm_view_of_view_past_the_end_rejected();
+    test_vm_view_unaligned_offset_rejected();
+    test_vm_view_negative_offset_rejected();
+    test_vm_view_of_a_freed_buffer_rejected();
+    test_vm_view_round_trips_like_a_buffer();
     test_view_size_check_uses_view_not_base();
+
+    test_leak_sweep_frees_a_view_before_its_base();
+    test_leak_sweep_handles_a_view_of_a_later_buffer();
+    test_leak_sweep_skips_already_freed_slots();
+    test_leak_sweep_strict_reports_a_leaked_view();
+    test_leak_sweep_strict_reports_a_leaked_buffer();
+    test_leak_sweep_strict_accepts_a_clean_program();
+
+    test_budget_stops_a_view_loop();
+    test_budget_is_shared_between_views_and_buffers();
+    test_budget_is_released_by_free();
 
     test_setInput_negative_slot();   // keep last
 

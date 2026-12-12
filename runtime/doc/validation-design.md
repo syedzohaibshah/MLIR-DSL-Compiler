@@ -118,8 +118,10 @@ The verifier walks the parsed program once, before any device call. One table dr
 | `COPY_H2D` | VALUE VALUE VALUE |
 | `COPY_D2H` | VALUE VALUE VALUE |
 | `LAUNCH` | VALUE … (variadic) |
+| `VIEW` | VALUE VALUE VALUE |
 | `SET` | REG_ID VALUE |
 | `INC`, `DEC` | REG_ID |
+| `ADD` | REG_ID VALUE |
 | `BR` | TARGET |
 | `COND_BR` | REG_ID TARGET TARGET |
 | `EOF` | none |
@@ -179,7 +181,9 @@ The compiler team must emit these lines. See [`../doc/bytecode-contract.md`](../
 
 ## 7. Part 4: BufferTable
 
-The VM keeps one table: `handle → { size, live }`. It is the VM's record of every buffer.
+The VM keeps one table: `handle → { size, live, base, offset, view_count }`. It is the VM's record of every handle, buffer and view alike.
+
+A **buffer** has `base == -1`. A **view** names a byte range of a buffer and records that buffer in `base`. A view's `base` is always a real buffer: `allocateView` flattens a view of a view at creation, so the chain is never longer than one step.
 
 ### Implementation (`vm_core.h`, `vm_core.cpp`)
 
@@ -187,9 +191,11 @@ The table is a `std::vector<BufferSlot>`. **The vector index is the device handl
 
 | Helper | Job |
 |---|---|
-| `allocateBuffer(size, line)` | Check the live cap. Call `device->allocate`. Verify the returned handle. Append the slot. |
-| `freeBuffer(handle, line)` | Call `checkBuffer`. Call `device->free`. Mark the slot dead. |
+| `allocateBuffer(size, line)` | Check the handle budget. Call `device->allocate`. Verify the returned handle. Append the slot. |
+| `allocateView(base, offset, length, line)` | Check the budget. Check the base. Flatten a view of a view. Check range and alignment. Call `device->createView`. Append the slot and count it on the base. |
+| `freeBuffer(handle, line)` | Call `checkBuffer`. For a view: free on the device, then drop the base's `view_count`. For a buffer: reject it if `view_count > 0` (E7), else free it. |
 | `checkBuffer(handle, out_size, line)` | The shared lookup: the handle is in range and live. Gives back the size. |
+| `checkCaps(line)` | The shared budget test: buffers plus views, against the stricter of the two caps. |
 
 `ALLOC` and `FREE` in `dispatch` call these instead of calling the device directly.
 
@@ -203,12 +209,14 @@ The table is a `std::vector<BufferSlot>`. **The vector index is the device handl
 
 A device may still reuse the *memory* of a freed buffer. Only the handle — the name — stays unique. This mirrors IREE, where a ref-counted `iree_hal_buffer_t` sits above a pooling allocator.
 
-**4. Two caps, not one.** `allocateBuffer` takes the smaller of `RuntimeLimits::MAX_LIVE_BUFFERS` and `DeviceLimits::max_live_buffers`. They answer different questions:
+**4. Two caps, not one — but one budget.** `checkCaps` takes the smaller of `RuntimeLimits::MAX_LIVE_HANDLES` and `DeviceLimits::max_live_buffers`. They answer different questions:
 
 | Cap | Says |
 |---|---|
 | Device (emunpu: 1024) | "I cannot physically track more tensors." |
 | VM (4096) | "A program that asks for this many buffers is broken." |
+
+Buffers and views count against **one** budget, not two. emunpu keeps both kinds in a single descriptor table of 1024 entries, so the device cap counts descriptors. Two separate counters would let a program reach twice the cap, and the HAL would report the fault instead of the VM — without a line number.
 
 A device that reports `0` declares no limit of its own — a mock device in `unit_tests`, or a future CUDA device. Without the VM cap, a runaway `ALLOC` loop on such a device runs until the host is out of memory. The VM cap is the backstop for exactly that case.
 
@@ -222,12 +230,13 @@ A running **total** across buffers can already pass `INT_MAX` today, so any memo
 
 | Opcode | Run-time check |
 |---|---|
-| `ALLOC` | The live-buffer count is below `max_live_buffers`. The VM stores **the handle that the device returns**. |
-| `FREE` | The handle exists and is live. The VM marks it not live. |
+| `ALLOC` | The handle budget has room. The VM stores **the handle that the device returns**. |
+| `VIEW` | The budget has room. The base is live. The range fits the base, and both offset and length are multiples of 4. A view of a view is flattened onto the real buffer. |
+| `FREE` | The handle exists and is live. A buffer with live views is rejected (E7). The VM marks the slot not live. |
 | `COPY_H2D` | The buffer is live, and the copy size ≤ the buffer size. |
 | `COPY_D2H` | The buffer is live, and the copy size ≤ the buffer size. |
 | `LAUNCH` | Every buffer operand is live (VM). Each buffer holds the elements the kernel reads or writes (device). No scalar is zero (device, R13). No literal argument is negative (verifier, R13). |
-| End of run | Every live buffer is an error (`LeakPolicy::STRICT`, the default) or a warning that frees it (`LeakPolicy::WARN_AND_FREE`). |
+| End of run | Every live handle is an error (`LeakPolicy::STRICT`, the default) or a warning that frees it (`LeakPolicy::WARN_AND_FREE`). The sweep makes two passes, views first: a buffer cannot be freed while a view of it is live. |
 
 Reasons:
 

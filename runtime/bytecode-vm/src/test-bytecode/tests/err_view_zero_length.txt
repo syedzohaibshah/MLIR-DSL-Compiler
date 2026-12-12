@@ -1,0 +1,6 @@
+.version 1
+// E2. A zero-length view names no bytes. Same rule as ALLOC (R1).
+ALLOC 32
+VIEW 0 0 0
+FREE 0
+EOF

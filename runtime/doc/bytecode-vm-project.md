@@ -46,6 +46,8 @@ The first version of this VM could only run a straight-line list of five instruc
 - **Indirect addressing.** Any **value** operand in the bytecode — a buffer handle, an input slot, a size, a `LAUNCH` argument — can be written as `@N` instead of a plain number, meaning "read register `N` right now and use that." (Id operands — register ids and jump targets — stay bare; see the note above the opcode tables.) The same line of bytecode can then touch a different buffer or slot on every pass through a loop.
 - **Control flow.** `BR` (unconditional jump) and `COND_BR` (jump based on whether a register is zero). Together with registers, this is enough to build real loops — proven end to end in `src/test-bytecode/bytecode12.txt`, which runs a two-layer network by looping the same three-kernel block twice, picking each layer's own weights and bias through register-indexed buffer arguments.
 
+- **Views.** `VIEW base offset length` makes a second handle onto part of an existing buffer, with no copy and no new memory. A kernel can then write its result straight into one row of a larger tensor — which is what the KV cache needs, and what cuts the input-slot count by naming per-head weight blocks in place. Views and buffers share one handle budget, because the device keeps both in a single descriptor table.
+
 Two more kernels were also added (`relu_Kernel`, `bias_add_Kernel`, on top of the original matmul and vector-add), and kernel chaining was proven: a kernel's output buffer can feed straight into the next kernel's input, with no host round trip in between.
 
 Since then, a second, larger change has landed: **the VM no longer talks to CUDA directly.** Every hardware call — allocate, free, upload, download, launch — now goes through an abstract `Device` interface (`src/hal/device.h`), with CUDA's own logic relocated, unchanged in behavior, behind a `CudaDevice` implementation of it. A second implementation, `EmunpuDevice`, wraps `emunpu-sim` (a separately-built, simulated multi-core NPU, plain C, no GPU required) behind that same interface. The VM itself never knows which one it's talking to.
@@ -80,6 +82,7 @@ Most opcodes take values, so they accept `@N` or a plain number. A few arguments
 | Instruction | Operands | Kind | What it does |
 |---|---|---|---|
 | `ALLOC` | `size` | value | Allocates a device buffer of `size` bytes. The VM hands out the next free buffer ID (0, 1, 2...) on its own, and later instructions refer back to it by that number. |
+| `VIEW` | `base`, `offset`, `length` | value, value, value | Makes a handle naming bytes `offset` to `offset + length - 1` of buffer `base`. It gets the next free ID, exactly like `ALLOC`, and every later instruction treats it as an ordinary buffer — it reads and writes through it, and no instruction ever asks whether a handle is a view. It owns no memory, so `FREE` on it drops the handle and leaves the base untouched. A view of a view is legal: the offsets add, and the new view records the real buffer as its base. |
 | `FREE` | `buffer_id` | value | Releases the device buffer at `buffer_id`. The handle is data, so `FREE @4` frees the buffer whose handle sits in register 4. |
 | `COPY_H2D` | `buffer_id`, `input_slot`, `size` | value, value, value | Copies `size` bytes from an input slot (set earlier by the host) into a device buffer. All three operands accept `@N`. |
 | `COPY_D2H` | `output_slot`, `buffer_id`, `size` | value, value, value | Copies `size` bytes from a device buffer into an output slot, so the host can read it back. The order flips here — output slot comes first. All three operands accept `@N`. |
@@ -99,6 +102,7 @@ Most opcodes take values, so they accept `@N` or a plain number. A few arguments
 | `SET` | `reg_id`, `value` | id, value | Writes `value` into register `reg_id`. `reg_id` is an id (bare, no `@`); `value` accepts `@N`. So `SET 4 @3` writes the contents of register 3 into register 4. The register id must be from 0 to 1023. |
 | `INC` | `reg_id` | id | Adds 1 to the register's current value. `reg_id` is an id — bare, no `@`. |
 | `DEC` | `reg_id` | id | Subtracts 1. `reg_id` is an id — bare, no `@`. Nothing stops it going negative. |
+| `ADD` | `reg_id`, `value` | id, value | Adds `value` to the register. `value` may be negative and accepts `@N`. `INC` and `DEC` step by 1 only; a byte offset has to move by a whole row, so `VIEW` work needs this. Overflow and underflow are rejected, and the register is left unchanged. |
 
 ### Control flow
 
