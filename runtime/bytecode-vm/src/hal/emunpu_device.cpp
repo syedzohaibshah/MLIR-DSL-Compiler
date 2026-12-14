@@ -282,13 +282,15 @@ emunpuDevice::emunpuDevice(){
 
          if(emu_device == nullptr) return makeError("emunpu device not initialised", line);
 
-     if(offset < 0) return makeError("view offset must not be negative, got " +
-                                    std::to_string(offset), line);
-    if(length <= 0) return makeError("view length must be positive, got " +
-                                     std::to_string(length), line);
+   
        
         RETURN_IF_ERROR(isValidHandle(base, line));
-
+ 
+        if(offset < 0 || length <= 0){
+            return makeError("view offset and length must be non-negative, got offset " +
+                             std::to_string(offset) + " length " +
+                             std::to_string(length), line);
+        }
       
       
       const int64_t alignment = limits().alignment_bytes;

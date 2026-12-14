@@ -162,6 +162,68 @@ PASS  err_reg_set_negative_id.txt  ->  ERROR: opcode SET argument 0 must be in [
 [emunpu] freed buffer with tensor id:1
 PASS  err_use_after_free.txt  ->  ERROR: buffer 0 was already freed (line 5)
 
+===== err_view_free_base_twice_with_view.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] alloc buffer 2 (32 bytes)
+[emunpu] created view 3 (16 bytes) of buffer 2
+[emunpu] freed buffer with tensor id:1
+PASS  err_view_free_base_twice_with_view.txt  ->  ERROR: buffer 1 has 1 live views and cannot be freed (line 11)
+
+===== err_view_free_base_with_live_view.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] created view 2 (16 bytes) of buffer 1
+PASS  err_view_free_base_with_live_view.txt  ->  ERROR: buffer 0 has 1 live views and cannot be freed (line 11)
+
+===== err_view_freed_base.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] freed buffer with tensor id:1
+PASS  err_view_freed_base.txt  ->  ERROR: buffer 0 was already freed (line 7)
+
+===== err_view_leak_base_and_view.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] created view 2 (16 bytes) of buffer 1
+End of file
+PASS  err_view_leak_base_and_view.txt  ->  ERROR: view 1 (16 bytes) was allocated here and never freed (line 10)
+
+===== err_view_leak_not_freed.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] alloc buffer 2 (32 bytes)
+[emunpu] created view 3 (16 bytes) of buffer 2
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  err_view_leak_not_freed.txt  ->  ERROR: view 2 (16 bytes) was allocated here and never freed (line 12)
+
+===== err_view_negative_base.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+PASS  err_view_negative_base.txt  ->  ERROR: buffer -1 was never allocated (line 5)
+
+===== err_view_negative_offset.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+PASS  err_view_negative_offset.txt  ->  ERROR: offset -4 is out of bounds for buffer 0 (line 6)
+
+===== err_view_range_past_end.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+PASS  err_view_range_past_end.txt  ->  ERROR: length 16 is out of bounds for buffer 0 (line 5)
+
+===== err_view_two_args.txt (exit 0) =====
+PASS  err_view_two_args.txt  ->  ERROR: opcode VIEW expects 3 arguments, but got 2 (line 4)
+
+===== err_view_unaligned_length.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+PASS  err_view_unaligned_length.txt  ->  ERROR: VIEW offset 0 and length 6 must be multiples of 4 (line 4)
+
+===== err_view_unaligned_offset.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+PASS  err_view_unaligned_offset.txt  ->  ERROR: VIEW offset 2 and length 8 must be multiples of 4 (line 5)
+
+===== err_view_unallocated_base.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+PASS  err_view_unallocated_base.txt  ->  ERROR: buffer 5 was never allocated (line 4)
+
+===== err_view_zero_length.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+PASS  err_view_zero_length.txt  ->  ERROR: length 0 is out of bounds for buffer 0 (line 4)
+
 ===== ok_add_computes_a_size.txt (exit 0) =====
 [emunpu] alloc buffer 1 (16 bytes)
 [emunpu] host to device copy with tensor_id: 1 (16 bytes)
@@ -289,4 +351,59 @@ PASS  ok_reg_indirect_copy.txt  ->  ok
 ===== ok_reg_set_inc_dec.txt (exit 0) =====
 End of file
 PASS  ok_reg_set_inc_dec.txt  ->  ok
+
+===== ok_view_basic.txt (exit 0) =====
+[emunpu] alloc buffer 1 (16 bytes)
+[emunpu] created view 2 (16 bytes) of buffer 1
+[emunpu] host to device copy with tensor_id: 2 (16 bytes)
+[emunpu]  device to host  copy with tensor_id: 2(16 bytes)
+[emunpu] freed view with tensor id:2
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_view_basic.txt  ->  ok
+
+===== ok_view_free_base_after_its_only_view.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] created view 2 (16 bytes) of buffer 1
+[emunpu] freed view with tensor id:2
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_view_free_base_after_its_only_view.txt  ->  ok
+
+===== ok_view_free_order_views_first.txt (exit 0) =====
+[emunpu] alloc buffer 1 (64 bytes)
+[emunpu] created view 2 (16 bytes) of buffer 1
+[emunpu] created view 3 (16 bytes) of buffer 1
+[emunpu] freed view with tensor id:2
+[emunpu] freed view with tensor id:3
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_view_free_order_views_first.txt  ->  ok
+
+===== ok_view_indirect_arguments.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] created view 2 (16 bytes) of buffer 1
+[emunpu] freed view with tensor id:2
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_view_indirect_arguments.txt  ->  ok
+
+===== ok_view_of_view_offsets_add.txt (exit 0) =====
+[emunpu] alloc buffer 1 (64 bytes)
+[emunpu] created view 2 (16 bytes) of buffer 1
+[emunpu] created view 3 (16 bytes) of buffer 1
+[emunpu] freed view with tensor id:3
+[emunpu] freed view with tensor id:2
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_view_of_view_offsets_add.txt  ->  ok
+
+===== ok_view_partial_window.txt (exit 0) =====
+[emunpu] alloc buffer 1 (32 bytes)
+[emunpu] created view 2 (8 bytes) of buffer 1
+[emunpu] host to device copy with tensor_id: 1 (16 bytes)
+[emunpu] freed view with tensor id:2
+[emunpu] freed buffer with tensor id:1
+End of file
+PASS  ok_view_partial_window.txt  ->  ok
 

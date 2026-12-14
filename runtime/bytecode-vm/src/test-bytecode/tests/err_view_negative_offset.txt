@@ -1,0 +1,8 @@
+.version 1
+// E1. A negative offset. The sign check must run BEFORE the alignment check:
+// in C++, -4 % 4 is 0, so an unsigned-minded alignment test would let this
+// through and the view would point before the start of the buffer.
+ALLOC 32
+VIEW 0 -4 8
+FREE 0
+EOF

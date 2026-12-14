@@ -1,0 +1,8 @@
+.version 1
+// E6. The base was freed before the VIEW. checkBuffer must catch this: a view
+// of dead memory would resolve to an arena range the allocator has already
+// handed back.
+ALLOC 32
+FREE 0
+VIEW 0 0 16
+EOF

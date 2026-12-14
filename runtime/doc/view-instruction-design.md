@@ -2,8 +2,8 @@
 
 | Item | Value |
 |---|---|
-| Status | Steps 1 and 2 of §6 are **done**. 62 of 62 unit tests pass. `ADD` is implemented with an overflow guard (R14). Step 3 (the VM `VIEW` instruction) is next. |
-| Date | 2026-12-06 (revision 2, steps 1 and 2 done) |
+| Status | Steps 1, 2 and 3 of §6 are **done**. 77 unit tests, 84 bytecode tests. Every edge case except E12 is implemented (see §5.3). Step 4 (`VIEW_MOVE`) is next. |
+| Date | 2026-12-13 (revision 2, steps 1 to 3 done) |
 | Owner | Syed Zohaib Shah |
 | Replaces | Revision 1 of this file (same date). Revision 1 was wrong on one key fact. See §1. |
 
@@ -821,6 +821,50 @@ them for two reasons:
 
 ---
 
+### 5.3 What is implemented (2026-12-13)
+
+| Case | Where | State |
+|---|---|---|
+| E1 `offset < 0` | VM + HAL | Done |
+| E2 `length <= 0` | VM + HAL | Done |
+| E3 range past the end | VM + HAL | Done, `int64_t` maths |
+| E4 offset alignment | VM + HAL | Done |
+| E5 length alignment | VM + HAL | Done |
+| E6 base freed or absent | VM + HAL | Done |
+| E7 `FREE` a base with live views | VM | Done |
+| E8 `FREE` a view | VM + HAL | Done |
+| E9 view of a view | VM + HAL | Done, flattened in both tables |
+| E13 two views overlap | — | Legal, no code |
+| E14 copy size vs view length | VM | Done, by the existing R2 check |
+| E15 leak sweep, views first | VM | Done, two passes |
+| E16 descriptor table full | HAL | Done |
+| E17 handle budget | VM | Done, one cap over buffers **and** views |
+| E18 `ADD` overflow | VM | Done |
+| E20 kernel reads past a view | HAL | Done, `requireElements` reads the view's own `bytes` |
+| E21 emunpu struct changes | Unit test | Done |
+| **E10** `VIEW_MOVE` out of range | VM | **Step 4** |
+| **E11** `VIEW_MOVE` on a buffer | VM | **Step 4** |
+| **E19** streams and `moveView` | HAL | **Step 4** |
+| **E12** `LAUNCH` output overlaps an input | HAL `dispatch` | **Step 5** |
+
+**Why E12 waits.** With `ALLOC` alone, two handles never share bytes. Views break that, but only a loop that writes into a moving view makes the overlap likely. Do E12 beside `VIEW_MOVE`.
+
+### 5.4 The handle budget (E17)
+
+`VM::checkCaps` guards `ALLOC` and `VIEW` with **one** number:
+
+```
+live_buffer_count + live_view_count >= cap   ->  error
+```
+
+Buffers and views share the cap because emunpu holds both kinds in one `descs[]` table. Two separate caps would let a program reach `2 × cap` descriptors against a `cap`-sized table. The HAL (E16) would then report the fault instead of the VM, and the message would carry no line number.
+
+`cap` is the stricter of `RuntimeLimits::MAX_LIVE_HANDLES` (4096) and `Device::limits().max_live_buffers` (emunpu: 1024). A device reporting 0 sets no limit.
+
+`VIEW_MOVE` must **not** call `checkCaps`. It changes an offset; it adds no descriptor. That is the whole reason it exists (§3.4, option C).
+
+---
+
 ## 6. Order of work
 
 **Do the riskiest step first.** If the hand-made descriptor fails, find out on day 1, not after the VM work.
@@ -829,9 +873,9 @@ them for two reasons:
 |---|---|---|
 | 1 | **DONE.** `ADD` instruction | One test file: `SET`, `ADD`, a `COND_BR` on the result. One bad test for overflow. |
 | 2 | **DONE.** HAL only: `createView`, `free` for views, `registerAlias`, `unregisterAlias` | Unit test in `unit_tests.cpp`, no bytecode: alloc a base, make a view at offset 16, upload through the view, download the **base**, check that only bytes 16 to 31 changed. Then run a `VEC_ADD` with the view as output. **This proves the whole approach.** |
-| 3 | VM: `VIEW`, `BufferSlot` fields, `FREE` rules, leak order | One good test, one bad test per case E1 to E11 and E15 |
+| 3 | **DONE.** VM: `VIEW`, `BufferSlot` fields, `FREE` rules, leak order, handle budget | One good test, one bad test per case E1 to E9, E15 and E17 |
 | 4 | `VIEW_MOVE` | Write row 0, move, write row 1, download the base, check both rows |
-| 5 | Overlap check (needs the output position in `KERNEL_TABLE`) | Bad test for E12 |
+| 5 | Overlap check, E12 (needs the output position in `KERNEL_TABLE`) | Bad test for E12. **Do this with step 4, not after it:** views only overlap once one is written to in a loop. |
 | 6 | Contract `.version 2`, version gate in the verifier | A version-1 file with `VIEW` fails |
 | 7 | Generator: head-major weights and views | Run step 5 again. **The expected values must not change.** Same maths, new addressing. This is a strong test. |
 | 8 | KV cache | Run 3 tokens two ways: one prefill pass of S=3, and 3 decode steps of S=1 with the cache. **The logits of the last token must match.** |

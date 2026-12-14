@@ -1,0 +1,18 @@
+.version 1
+// The flatten (decision 4, design 6b-6). The parent view has a NON-ZERO
+// offset, which is what makes this test able to catch a flatten bug.
+//
+// handle 0: 64 bytes
+// handle 1: VIEW 0 48 16   -> the last 16 bytes of the buffer
+// handle 2: VIEW 1 0 16    -> all of handle 1
+//
+// After flattening, handle 2 is offset 48, length 16, in handle 0. That fits.
+// If the size check ran against the PARENT's size instead of the real
+// buffer's, 48 + 16 > 16 and this legal program would be rejected.
+ALLOC 64
+VIEW 0 48 16
+VIEW 1 0 16
+FREE 2
+FREE 1
+FREE 0
+EOF

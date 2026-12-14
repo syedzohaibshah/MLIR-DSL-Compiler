@@ -1,0 +1,14 @@
+.version 1
+// E15. A view that is still live at EOF must be reported.
+//
+// Handle 0 is freed cleanly: it has no views. Handle 2 is a view of handle 1
+// and is never freed, so the end-of-run sweep must stop under STRICT.
+//
+// Handle 1 is NOT freed either, on purpose. Freeing it would trip E7 first,
+// and the file would then test E7 instead of the leak. The sweep walks views
+// before buffers, so the message must name handle 2, the view.
+ALLOC 32
+ALLOC 32
+VIEW 1 0 16
+FREE 0
+EOF

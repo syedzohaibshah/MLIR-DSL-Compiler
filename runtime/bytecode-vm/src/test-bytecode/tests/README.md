@@ -53,6 +53,8 @@ So `PASS` always means "behaved as the name promised", for both kinds.
 - **F2. `ADD`** — overflow and underflow (literal and `@N`), unset register,
   wrong arity, `@N` as the first argument, plus three real uses: a computed
   copy size, a negative addend, and a byte offset stepped in a loop.
+- **F3. `VIEW`** — range, sign, alignment, freed and unknown base, arity, the
+  flatten of a view of a view, and `@N` operands.
 - **G. Control flow** — `BR` out of range, `COND_BR` target/register, forward
   skip, a real countdown loop, and an infinite loop (must hit the step limit).
 - **H. LAUNCH / kernels** — unknown op, wrong shape, bad buffer, truncated
@@ -109,6 +111,64 @@ offset. If `ADD` wrapped silently, the offset would become a large negative
 number, and the `VIEW` built on it would point outside its base. The range
 check in `createView` would catch that one — but only because it tests the
 sign first. Do not rely on a second layer to catch a first-layer bug.
+
+## The `VIEW` tests
+
+`VIEW base offset length` makes a handle for a byte range of another buffer.
+See `doc/view-instruction-design.md`.
+
+| File | What it checks | Why it matters |
+|------|----------------|----------------|
+| `ok_view_basic.txt` | `COPY_H2D` and `COPY_D2H` through a view | Decision 1: a view is usable wherever a buffer is |
+| `ok_view_partial_window.txt` | A view at a non-zero offset | The KV-cache write shape (design 3.3) |
+| `ok_view_of_view_offsets_add.txt` | The flatten, parent at offset 48 | A size check run against the PARENT would reject this legal program |
+| `ok_view_indirect_arguments.txt` | All three operands as `@N`, offset built with `ADD` | The loop form the generator will emit |
+| `err_view_range_past_end.txt` | `24 + 16 > 32` (E3) | A view must not name bytes outside its base |
+| `err_view_negative_offset.txt` | Offset `-4` (E1) | `-4 % 4 == 0`, so alignment alone would pass it |
+| `err_view_zero_length.txt` | Length 0 (E2) | Same rule as `ALLOC` (R1) |
+| `err_view_unaligned_offset.txt` | Offset 2 (E4) | A view must not start mid-float |
+| `err_view_unaligned_length.txt` | Length 6 (E5) | Same reason |
+| `err_view_freed_base.txt` | Base freed first (E6) | A view of dead memory |
+| `err_view_unallocated_base.txt` | Base never allocated (E6) | |
+| `err_view_negative_base.txt` | Base `-1` | The VM must not index its own vector out of range |
+| `err_view_two_args.txt` | `VIEW 0 8` | Arity |
+
+**Why `ok_view_of_view_offsets_add.txt` uses offset 48.** A parent view at
+offset 0 cannot catch a flatten bug: the flattened offset equals the original,
+so a check against the wrong size still gives the right answer. The parent must
+sit at a non-zero offset for the test to mean anything.
+
+### F4. `VIEW` lifetime: `FREE` and the leak sweep (step 3c)
+
+A view is a handle into another buffer's memory. Freeing the base while a view
+still points into it would return those bytes to the allocator with a live
+handle aimed at them. These files cover the rules that stop that.
+
+| File | What it checks | Why it matters |
+|------|----------------|----------------|
+| `err_view_free_base_with_live_view.txt` | E7: a base with `view_count > 0` cannot be freed | The core safety rule |
+| `err_view_free_base_twice_with_view.txt` | E7 reads the slot it is given | A shared counter would free the wrong buffer |
+| `ok_view_free_base_after_its_only_view.txt` | `view_count` goes back to 0 and the base frees | E7 must be a counter, not a one-way flag |
+| `ok_view_free_order_views_first.txt` | E8: two views, then the base, runs clean | The order E7 forces must work |
+| `err_view_leak_not_freed.txt` | E15: a live view at `EOF` is reported | The sweep must see views |
+| `err_view_leak_base_and_view.txt` | E15: a leaked view is reported before its base | **The two-pass proof.** See below |
+
+**Why `err_view_leak_base_and_view.txt` is the important one.** The end-of-run
+sweep makes two passes: views first, then buffers. A single pass in handle
+order would reach the base first, hit E7 (it has a live view), stop, and leak
+the view it was sent to clean up. Only this file separates the two designs --
+every other file here passes under either one.
+
+**Why `err_view_leak_not_freed.txt` leaves the base alive.** It frees a
+different buffer (handle 0, which has no views) and leaves the view's base
+alone. Freeing that base would trip E7, and the file would test E7 instead of
+the leak. Without the extra `ALLOC` the file would be identical to
+`err_view_free_base_with_live_view.txt` and would prove nothing new.
+
+**What these files still do NOT cover.** `live_buffer_count` and
+`live_view_count` are private and no instruction reads them. A count that
+drifts is invisible here, and a green run proves nothing about it. The
+`leak_sweep_*` tests in `src/unit_tests.cpp` cover that layer.
 
 ## A design note (learned earlier)
 

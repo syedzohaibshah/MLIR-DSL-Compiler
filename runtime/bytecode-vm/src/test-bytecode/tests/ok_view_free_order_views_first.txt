@@ -1,0 +1,17 @@
+.version 1
+// E8. A program that frees its views before their base must run clean.
+//
+// This is the correct free order and the one E7 forces. Two views of one
+// buffer go first, then the buffer. Nothing leaks, so the STRICT sweep at the
+// end of the run finds no live slot.
+//
+// This file proves the ORDER works. It cannot prove the live counts are right:
+// no instruction reads live_buffer_count or live_view_count. The unit test
+// leak_sweep_strict_accepts_a_clean_program covers the rest.
+ALLOC 64
+VIEW 0 0 16
+VIEW 0 16 16
+FREE 1
+FREE 2
+FREE 0
+EOF

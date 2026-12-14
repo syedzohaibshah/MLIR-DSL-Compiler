@@ -1,0 +1,12 @@
+.version 1
+// E7 again, with a second buffer in the way.
+//
+// Handle 0 has no views and frees cleanly. Handle 1 has a live view, so its
+// FREE must fail. This proves the view_count check reads the slot it is given
+// and does not share one counter across all buffers.
+ALLOC 32
+ALLOC 32
+VIEW 1 0 16
+FREE 0
+FREE 1
+EOF

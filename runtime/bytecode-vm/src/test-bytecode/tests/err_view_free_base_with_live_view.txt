@@ -1,0 +1,12 @@
+.version 1
+// E7. Freeing a base that still has a live view must fail.
+//
+// Handle 1 names a byte range inside handle 0. If FREE 0 succeeded, the arena
+// range would go back on the free list while handle 1 still pointed into it.
+// The allocator could then hand the same bytes to a later ALLOC.
+//
+// freeBuffer rejects a buffer whose view_count is above 0.
+ALLOC 32
+VIEW 0 0 16
+FREE 0
+EOF

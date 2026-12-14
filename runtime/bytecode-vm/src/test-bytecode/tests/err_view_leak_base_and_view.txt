@@ -1,0 +1,11 @@
+.version 1
+// E15, the two-pass order. Both a view and its base leak.
+//
+// The sweep walks views first. Handle 1 is the view, so the error must name
+// handle 1, not handle 0 -- even though handle 0 comes first in handle order.
+//
+// A one-pass sweep would reach handle 0 first, hit E7 (it has a live view),
+// and report the wrong thing. This file is what separates the two designs.
+ALLOC 32
+VIEW 0 0 16
+EOF

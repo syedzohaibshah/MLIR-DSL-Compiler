@@ -1,0 +1,13 @@
+.version 1
+// All three VIEW operands are VALUE, so @N is legal (design 3.7). This is how
+// the generator will write a loop: a register holds the byte offset and ADD
+// steps it. Here r0 = 16 after one ADD, so the view is [16, 32) of a 32-byte
+// buffer.
+ALLOC 32
+SET 0 0
+ADD 0 16
+SET 1 16
+VIEW 0 @0 @1
+FREE 1
+FREE 0
+EOF

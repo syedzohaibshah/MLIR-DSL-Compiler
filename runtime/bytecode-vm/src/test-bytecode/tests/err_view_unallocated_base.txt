@@ -1,0 +1,6 @@
+.version 1
+// E6, the other half: the base handle was never allocated at all.
+ALLOC 32
+VIEW 5 0 16
+FREE 0
+EOF

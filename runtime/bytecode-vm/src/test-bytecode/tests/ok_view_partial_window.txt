@@ -1,0 +1,16 @@
+.version 1
+.input 0 16 in0
+// A view of the MIDDLE of a buffer, which is the KV-cache write pattern
+// (design 3.3). The 32-byte buffer holds 8 floats; the view names floats
+// 2 and 3 only.
+//
+// COPY_H2D cannot be used here: the runner feeds 16-byte inputs and the view
+// is 8 bytes. The input goes into the base instead, and the view just has to
+// be created, checked and freed. The point is that a non-zero offset is
+// accepted and bounded.
+ALLOC 32
+VIEW 0 8 8
+COPY_H2D 0 0 16
+FREE 1
+FREE 0
+EOF
