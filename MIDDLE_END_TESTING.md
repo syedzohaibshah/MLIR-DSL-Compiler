@@ -226,17 +226,55 @@ sequence the proven Llama reference program
 4. Softmax over each row (op_id 5).
 5. `probs . V`, via plain MATMUL (op_id 0) -- no transpose needed here.
 
-`num_heads` must be `1`. A real multi-head attention needs a different slice
-of Q/K/V per head, which needs a buffer-slice/offset primitive the runtime
-does not have (the same root gap RoPE is blocked on -- see
-`bytecode-contract.md` §5). `tldr-export` dies with a named error for any
-other `num_heads` rather than silently computing single-head attention under
-a multi-head label.
+`num_heads` must be `1`. The runtime's `VIEW` instruction (a contiguous
+byte-range handle into another buffer) now exists, but it does not fix this
+op directly: Q/K/V here are activations, and a per-head slice of a *packed*
+`[seq, hidden]` activation is a column slice of row-major storage, not a
+contiguous range -- `VIEW` cannot name it. `tldr-export` dies with a named
+error for any other `num_heads` rather than silently computing single-head
+attention under a multi-head label. See the next section for what `VIEW`
+*does* fix -- per-head weight packing, one level up from this op.
 
 Verified against an independent pure-Python recomputation of the same five
 steps over `run_program`'s deterministic input values (including the
 synthetic scale/mask slots) -- matches to every printed digit, for both
 `causal=1` and `causal=0`.
+
+## Testing per-head weight packing (VIEW)
+
+Real Llama packs every head's `Wq`/`Wk`/`Wv`/`Wo` into one weight tensor per
+layer instead of one tensor per head per layer -- the design doc
+(`runtime/doc/view-instruction-design.md`) points out the per-head-tensor
+approach `mini_llama.tldr` uses "does not scale" (32 input slots for our
+2-layer/2-head toy, 4000+ for Llama-3-8B). `VIEW base offset length` fixes
+this for weights specifically, because a slice along a tensor's *leading*
+dimension is the one slice shape that is still a single contiguous byte
+range in row-major storage -- unlike a per-head slice of an activation
+(previous section), which is a column slice and stays out of reach.
+
+`tldr.head_slice` is the dialect spelling: `$packed` is `[num_heads, ...]`,
+`$result` is one head's trailing-dims block. It lowers to one `VIEW`
+instruction and nothing else -- no `ALLOC`, no copy, because the bytes it
+names already exist in the packed buffer. Verified with a hand-written
+fixture (no DSL/frontend path exists for this yet, same as `smoke.mlir`'s
+role for `linalg.matmul` before the frontend shipped `matmul`): one packed
+`Wq`/`Wk`/`Wv` tensor per weight family, sliced into 2 heads' worth of
+`tldr.head_slice` + `matmul` + `tldr.mha_attention` + `matmul`, then the two
+heads' outputs summed. Confirmed on the real VM (`[emunpu] created view N of
+buffer M` in its own log, for all 8 views across the 2 heads), and the
+result matches an independent pure-Python recomputation of the same chain
+over the same deterministic inputs, to every printed digit.
+
+This also exposed and fixed a real bug: the exporter's final `FREE` loop ran
+in ascending buffer-id order, which frees a view's base before the view
+itself whenever the base has a lower id than its view -- always true, since
+a view can only be created after its base already has one. `bytecode-
+contract.md`'s R17 requires every view to be freed before its base. The fix
+is descending order: a view's id is always higher than its base's, so
+freeing high-to-low frees every view first, and still frees every ordinary
+buffer exactly once when no views exist at all. Confirmed by re-running `relu_kernel` and `mini_llama` -- neither uses a
+view, and both still produce exactly the output recorded earlier in this
+file after the fix.
 
 ## Testing the whole thing: a 2-layer downsized Llama-3 forward pass
 

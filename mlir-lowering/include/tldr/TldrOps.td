@@ -85,9 +85,13 @@ def Tldr_GatherOp : Tldr_Op<"gather", [Pure]> {
 // mha_attention(Q, K, V, num_heads, causal). There is no fused attention
 // kernel on emunpu, so this op expands in tldr-export into several LAUNCH
 // lines (QK^T, scale, optional causal mask, softmax, then a matmul with V)
-// instead of one. num_heads must be 1 when this lowers: splitting Q/K/V
-// into per-head slices needs a buffer-slice/offset primitive the runtime
-// does not have -- the same root gap RoPE is blocked on.
+// instead of one. num_heads must be 1 when this lowers: Q/K/V here are
+// already one head's worth. The runtime's VIEW instruction (a contiguous
+// byte-range handle) now exists, but it does not help this op directly --
+// a per-head slice of a *packed* [seq, hidden] activation is a column
+// slice of row-major storage, not a contiguous range. VIEW does help one
+// step upstream of this op: see Tldr_HeadSliceOp, for weights packed
+// along their leading dimension.
 def Tldr_MhaAttentionOp : Tldr_Op<"mha_attention", [Pure, AllTypesMatch<["query", "key", "value", "result"]>]> {
   let summary = "Scaled dot-product attention, optionally causal.";
   let arguments = (ins
@@ -99,6 +103,25 @@ def Tldr_MhaAttentionOp : Tldr_Op<"mha_attention", [Pure, AllTypesMatch<["query"
   );
   let results = (outs RankedTensorOf<[F32]>:$result);
   let assemblyFormat = "$query `,` $key `,` $value attr-dict `:` type($query)";
+  let hasVerifier = 1;
+}
+
+// Slices out one head's block from a tensor packed along its leading
+// dimension: $packed is [num_heads, ...], $result is $packed's trailing
+// dims. Maps to the runtime's VIEW instruction -- a leading-dimension
+// slice of row-major storage is the one slice shape that is a single
+// contiguous byte range, which is all VIEW can name. A slice along any
+// other dimension is not contiguous and has no op here; see
+// Tldr_MhaAttentionOp's note on why that rules out slicing packed Q/K/V
+// activations the same way.
+def Tldr_HeadSliceOp : Tldr_Op<"head_slice", [Pure]> {
+  let summary = "Slice one head's block from a leading-dimension-packed tensor. Maps to the VIEW instruction.";
+  let arguments = (ins
+    AnyRankedTensor:$packed,
+    I64Attr:$head
+  );
+  let results = (outs AnyRankedTensor:$result);
+  let assemblyFormat = "$packed attr-dict `:` type($packed) `->` type($result)";
   let hasVerifier = 1;
 }
 

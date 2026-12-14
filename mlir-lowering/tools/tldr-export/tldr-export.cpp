@@ -4,9 +4,9 @@
 //
 // Deliberately narrow, same spirit as tldr-import: only linalg.matmul,
 // arith.addf, arith.mulf, tldr.relu, tldr.softmax, tldr.rmsnorm,
-// tldr.silu, tldr.gather and tldr.mha_attention (num_heads=1 only) are
-// wired up as LAUNCH-able ops right now. Anything else in the function
-// body is a named error, not a guess.
+// tldr.silu, tldr.gather, tldr.head_slice and tldr.mha_attention
+// (num_heads=1 only) are wired up as LAUNCH-able ops right now. Anything
+// else in the function body is a named error, not a guess.
 
 #include "tldr/TldrDialect.h"
 #include "tldr/TldrOps.h"
@@ -87,6 +87,16 @@ struct Emitter {
   void emitFree(int bufferId) {
     instructions.push_back("FREE " + std::to_string(bufferId));
   }
+
+  // VIEW gets the next id, exactly like ALLOC (bytecode-contract.md §4.1) --
+  // the VM rejects any other id, so this must stay the same counter.
+  int emitView(int baseBufferId, int64_t offsetBytes, int64_t lengthBytes) {
+    int id = nextBufferId++;
+    instructions.push_back("VIEW " + std::to_string(baseBufferId) + " " +
+                            std::to_string(offsetBytes) + " " +
+                            std::to_string(lengthBytes));
+    return id;
+  }
 };
 
 int lookupBuffer(const Emitter &emitter, Value v) {
@@ -160,6 +170,20 @@ int main(int argc, char **argv) {
                 // is a pure shape placeholder here -- there's no bufferization
                 // pass between this and the bytecode, so it never becomes a
                 // real buffer; the matmul case below allocates the real one.
+    // Maps to the VIEW instruction: a leading-dimension slice of row-major
+    // storage is a single contiguous byte range, so this never needs an
+    // ALLOC+copy the way every other op here does -- the view just names
+    // bytes that already exist in the packed buffer.
+    if (auto slice = llvm::dyn_cast<tldr::HeadSliceOp>(op)) {
+      auto resultType = llvm::cast<RankedTensorType>(slice.getResult().getType());
+      int64_t blockBytes = byteSizeOf(resultType);
+      int64_t head = static_cast<int64_t>(slice.getHead());
+      int64_t offsetBytes = head * blockBytes;
+      int packedBuffer = lookupBuffer(emitter, slice.getPacked());
+      int viewBuffer = emitter.emitView(packedBuffer, offsetBytes, blockBytes);
+      emitter.bufferOf[slice.getResult()] = viewBuffer;
+      continue;
+    }
     // LAUNCH op_id 0 (MATMUL). linalg.matmul is "ins(A, B) outs(init)", so
     // operand 2 (init) is that placeholder, never a real buffer -- the
     // output buffer comes from allocating the result type instead.
@@ -417,8 +441,8 @@ int main(int argc, char **argv) {
     }
     die("tldr-export does not lower op '" + op.getName().getStringRef().str() +
         "' yet (only linalg.matmul, arith.addf, arith.mulf, tldr.relu, "
-        "tldr.softmax, tldr.rmsnorm, tldr.silu, tldr.gather and "
-        "tldr.mha_attention are wired up so far)");
+        "tldr.softmax, tldr.rmsnorm, tldr.silu, tldr.gather, "
+        "tldr.head_slice and tldr.mha_attention are wired up so far)");
   }
   returnOp = llvm::cast<func::ReturnOp>(entry.getTerminator());
 
@@ -440,7 +464,12 @@ int main(int argc, char **argv) {
     headerOutputs.push_back({slot, bytes, name});
   }
 
-  for (int id = 0; id < emitter.nextBufferId; ++id)
+  // Descending order, not ascending: a VIEW's id is always higher than its
+  // base's (it can only be created after the base already has a buffer
+  // id), so freeing high-to-low frees every view before the base it
+  // names, which R17 requires. This also still frees every plain buffer
+  // exactly once when no views exist at all.
+  for (int id = emitter.nextBufferId - 1; id >= 0; --id)
     emitter.emitFree(id);
 
   llvm::outs() << ".version 1\n";

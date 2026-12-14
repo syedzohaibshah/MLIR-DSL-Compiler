@@ -64,3 +64,22 @@ LogicalResult MhaAttentionOp::verify() {
     return emitOpError("num_heads must be at least 1");
   return success();
 }
+
+LogicalResult HeadSliceOp::verify() {
+  auto packedType = llvm::cast<RankedTensorType>(getPacked().getType());
+  auto resultType = llvm::cast<RankedTensorType>(getResult().getType());
+  if (packedType.getRank() != resultType.getRank() + 1)
+    return emitOpError("packed must have one more dimension than result; "
+                        "got packed rank ")
+           << packedType.getRank() << ", result rank "
+           << resultType.getRank();
+  if (packedType.getShape().drop_front() != resultType.getShape())
+    return emitOpError("result must match packed's trailing dimensions; "
+                        "got packed ")
+           << packedType << ", result " << resultType;
+  int64_t head = getHead();
+  if (head < 0 || head >= packedType.getDimSize(0))
+    return emitOpError("head ") << head << " is out of range for "
+                                 << packedType.getDimSize(0) << " heads";
+  return success();
+}
