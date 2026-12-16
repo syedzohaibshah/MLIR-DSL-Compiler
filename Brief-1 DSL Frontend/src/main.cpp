@@ -79,21 +79,22 @@ int main(int argc, char* argv[]) {
         // JSON output
         if (show_json) {
             JsonVisitor json_visitor;
+            json j_array = json::array();
             for (auto& func : funcs) {
-                json j = std::any_cast<json>(func->accept(json_visitor));
-                std::string json_path = strip_extension(path) + ".json";
-                std::ofstream out(json_path);
-                out << j.dump(4) << std::endl;
-                out.close();
-                std::cout << "JSON written to " << json_path << std::endl;
+                j_array.push_back(std::any_cast<json>(func->accept(json_visitor)));
             }
+            std::string json_path = strip_extension(path) + ".json";
+            std::ofstream out(json_path);
+            out << j_array.dump(4) << std::endl;
+            out.close();
+            std::cout << "JSON written to " << json_path << std::endl;
         }
 
         // Graphviz DOT output
         if (show_dot) {
             GraphvizVisitor graphviz_visitor;
             for (auto& func : funcs) {
-                std::string dot_path = strip_extension(path) + ".dot";
+                std::string dot_path = strip_extension(path) + "_" + func->name + ".dot";
                 graphviz_visitor.exportGraph(func, dot_path);
                 std::cout << "DOT written to " << dot_path << std::endl;
             }
