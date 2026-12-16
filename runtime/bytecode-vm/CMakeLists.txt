@@ -90,6 +90,9 @@ target_link_libraries(test_runner PRIVATE vm_core_lib)
 add_executable(run_program src/run_program.cpp)
 target_link_libraries(run_program PRIVATE vm_core_lib)
 
+add_executable(run_with_data src/run_with_data.cpp)
+target_link_libraries(run_with_data PRIVATE vm_core_lib)
+
 # Host-API and kernel-numeric tests that bytecode files cannot reach.
 # Run with: ./build/unit_tests
 add_executable(unit_tests src/unit_tests.cpp)
