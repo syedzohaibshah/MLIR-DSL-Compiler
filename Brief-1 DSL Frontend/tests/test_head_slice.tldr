@@ -1,0 +1,21 @@
+main() -> [out] {
+    wq : Tensor[f32, (2, 8, 4)]
+    x : Tensor[f32, (3, 8)]
+    out : Tensor[f32, (3, 4)]
+    for i in loop(2, tile=2) {
+        for j in loop(8, tile=8) {
+            for k in loop(4, tile=4) {
+                wq[i, j, k] = 1.0
+            }
+        }
+    }
+    for i in loop(3, tile=3) {
+        for j in loop(8, tile=8) {
+            x[i, j] = 1.0
+        }
+    }
+    wq0 = head_slice(wq, 0)
+    out = matmul(x, wq0)
+    print(out)
+    return out
+}

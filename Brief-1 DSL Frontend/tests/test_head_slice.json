@@ -1,0 +1,267 @@
+{
+    "body": [
+        {
+            "col": 5,
+            "data": null,
+            "data_values": null,
+            "dtype": "f32",
+            "kind": "Tensor",
+            "line": 2,
+            "name": "wq",
+            "shape": [
+                2,
+                8,
+                4
+            ]
+        },
+        {
+            "col": 5,
+            "data": null,
+            "data_values": null,
+            "dtype": "f32",
+            "kind": "Tensor",
+            "line": 3,
+            "name": "x",
+            "shape": [
+                3,
+                8
+            ]
+        },
+        {
+            "col": 5,
+            "data": null,
+            "data_values": null,
+            "dtype": "f32",
+            "kind": "Tensor",
+            "line": 4,
+            "name": "out",
+            "shape": [
+                3,
+                4
+            ]
+        },
+        {
+            "attrs": {
+                "tile": 2
+            },
+            "body": [
+                {
+                    "attrs": {
+                        "tile": 8
+                    },
+                    "body": [
+                        {
+                            "attrs": {
+                                "tile": 4
+                            },
+                            "body": [
+                                {
+                                    "col": 17,
+                                    "kind": "Assign",
+                                    "line": 8,
+                                    "op": "=",
+                                    "target": {
+                                        "col": 17,
+                                        "indices": [
+                                            {
+                                                "col": 20,
+                                                "kind": "Variable",
+                                                "line": 8,
+                                                "name": "i"
+                                            },
+                                            {
+                                                "col": 23,
+                                                "kind": "Variable",
+                                                "line": 8,
+                                                "name": "j"
+                                            },
+                                            {
+                                                "col": 26,
+                                                "kind": "Variable",
+                                                "line": 8,
+                                                "name": "k"
+                                            }
+                                        ],
+                                        "kind": "Subscript",
+                                        "line": 8,
+                                        "value": "wq"
+                                    },
+                                    "value": {
+                                        "col": 31,
+                                        "kind": "Constant",
+                                        "line": 8,
+                                        "value": 1.0
+                                    }
+                                }
+                            ],
+                            "bound": "4",
+                            "col": 13,
+                            "kind": "For Loop",
+                            "line": 7,
+                            "var": "k"
+                        }
+                    ],
+                    "bound": "8",
+                    "col": 9,
+                    "kind": "For Loop",
+                    "line": 6,
+                    "var": "j"
+                }
+            ],
+            "bound": "2",
+            "col": 5,
+            "kind": "For Loop",
+            "line": 5,
+            "var": "i"
+        },
+        {
+            "attrs": {
+                "tile": 3
+            },
+            "body": [
+                {
+                    "attrs": {
+                        "tile": 8
+                    },
+                    "body": [
+                        {
+                            "col": 13,
+                            "kind": "Assign",
+                            "line": 14,
+                            "op": "=",
+                            "target": {
+                                "col": 13,
+                                "indices": [
+                                    {
+                                        "col": 15,
+                                        "kind": "Variable",
+                                        "line": 14,
+                                        "name": "i"
+                                    },
+                                    {
+                                        "col": 18,
+                                        "kind": "Variable",
+                                        "line": 14,
+                                        "name": "j"
+                                    }
+                                ],
+                                "kind": "Subscript",
+                                "line": 14,
+                                "value": "x"
+                            },
+                            "value": {
+                                "col": 23,
+                                "kind": "Constant",
+                                "line": 14,
+                                "value": 1.0
+                            }
+                        }
+                    ],
+                    "bound": "8",
+                    "col": 9,
+                    "kind": "For Loop",
+                    "line": 13,
+                    "var": "j"
+                }
+            ],
+            "bound": "3",
+            "col": 5,
+            "kind": "For Loop",
+            "line": 12,
+            "var": "i"
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 17,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 17,
+                "name": "wq0"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 22,
+                        "kind": "Variable",
+                        "line": 17,
+                        "name": "wq"
+                    },
+                    {
+                        "col": 26,
+                        "kind": "Constant",
+                        "line": 17,
+                        "value": 0
+                    }
+                ],
+                "col": 11,
+                "kind": "BuiltinCall",
+                "line": 17,
+                "op": "head_slice"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Assign",
+            "line": 18,
+            "op": "=",
+            "target": {
+                "col": 5,
+                "kind": "Variable",
+                "line": 18,
+                "name": "out"
+            },
+            "value": {
+                "args": [
+                    {
+                        "col": 18,
+                        "kind": "Variable",
+                        "line": 18,
+                        "name": "x"
+                    },
+                    {
+                        "col": 21,
+                        "kind": "Variable",
+                        "line": 18,
+                        "name": "wq0"
+                    }
+                ],
+                "col": 11,
+                "kind": "BuiltinCall",
+                "line": 18,
+                "op": "matmul"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Print",
+            "line": 19,
+            "value": {
+                "col": 11,
+                "kind": "Variable",
+                "line": 19,
+                "name": "out"
+            }
+        },
+        {
+            "col": 5,
+            "kind": "Return",
+            "line": 20,
+            "value": {
+                "col": 12,
+                "kind": "Variable",
+                "line": 20,
+                "name": "out"
+            }
+        }
+    ],
+    "col": 1,
+    "funcname": "main",
+    "line": 1,
+    "params": [],
+    "returns": [
+        "out"
+    ]
+}

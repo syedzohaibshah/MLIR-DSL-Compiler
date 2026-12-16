@@ -483,7 +483,16 @@ TypeInfo SemanticAnalyzer::expr_type(const std::shared_ptr<ASTNode>& expr) {
                 const TypeInfo arg_type = expr_type(arg);
                 if (arg_type.is_tensor) {
                     ti.dtype = arg_type.dtype;
-                    ti.shape = arg_type.shape;
+                    // head_slice's result drops the packed tensor's leading
+                    // (head) dimension -- every other builtin's result has
+                    // the same shape as its tensor argument, so this is the
+                    // one case that cannot just copy arg_type.shape through.
+                    if (node->op == "head_slice" && arg_type.shape.size() > 1) {
+                        ti.shape = std::vector<ShapeDim>(arg_type.shape.begin() + 1,
+                                                          arg_type.shape.end());
+                    } else {
+                        ti.shape = arg_type.shape;
+                    }
                     break;
                 }
             }

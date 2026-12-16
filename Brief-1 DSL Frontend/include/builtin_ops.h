@@ -39,7 +39,8 @@ inline const std::unordered_map<std::string, BuiltinOpSpec>& builtin_ops()
         {"rmsnorm", {"rmsnorm", 3, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR, BuiltinArgType::SCALAR},true}},
         {"add",       {"add",       2, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR}, true}},
         {"mul",       {"mul",       2, {BuiltinArgType::TENSOR, BuiltinArgType::TENSOR}, true}},
-        {"silu",       {"silu",       1, {BuiltinArgType::TENSOR}, true}}
+        {"silu",       {"silu",       1, {BuiltinArgType::TENSOR}, true}},
+        {"head_slice", {"head_slice", 2, {BuiltinArgType::TENSOR, BuiltinArgType::SCALAR}, true}}
     };
     return ops;
 }
