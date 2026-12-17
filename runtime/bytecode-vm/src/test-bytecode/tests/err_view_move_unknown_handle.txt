@@ -1,0 +1,6 @@
+.version 1
+// Handle 99 was never allocated. Without the VM check this indexes the
+// buffer vector out of range -- undefined behaviour, not a clean error.
+ALLOC 64
+VIEW_MOVE 99 0
+EOF

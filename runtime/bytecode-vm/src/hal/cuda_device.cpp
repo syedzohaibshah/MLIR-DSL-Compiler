@@ -226,6 +226,12 @@ Error  cudaDevice:: launchGenericKernel(const char* name,
 
        return makeError("createView not supported in cudaDevice yet", line);
  }
+
+ virtual Error cudaDevice::moveView(DeviceHandle view, int64_t offset, int line) {
+
+return makeError("moveView not supported in cudaDevice yet", line);
+
+ }
       
       //it will be called in the COPY with the buffer id and it will return the device pointer we set in  alloc ,
       void* cudaDevice::devicePtr(int id){

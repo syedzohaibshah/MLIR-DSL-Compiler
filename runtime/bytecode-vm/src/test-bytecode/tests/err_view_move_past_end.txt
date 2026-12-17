@@ -1,0 +1,7 @@
+.version 1
+// E10. The window would end at 80, past a 64-byte base.
+// The check must use the BASE's size, not the view's 16 bytes.
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1 64
+EOF

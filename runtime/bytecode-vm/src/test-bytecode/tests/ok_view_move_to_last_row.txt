@@ -1,0 +1,9 @@
+.version 1
+// The boundary case. 48 + 16 = 64 fits the base exactly.
+// An off-by-one in the range check rejects this.
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1 48
+FREE 1
+FREE 0
+EOF

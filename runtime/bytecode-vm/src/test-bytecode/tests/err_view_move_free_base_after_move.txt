@@ -1,0 +1,8 @@
+.version 1
+// E7 must survive a move. The view is live at row 2, so the base is still
+// protected. A move must not disturb view_count.
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1 32
+FREE 0
+EOF

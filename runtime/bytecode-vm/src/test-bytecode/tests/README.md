@@ -165,6 +165,33 @@ alone. Freeing that base would trip E7, and the file would test E7 instead of
 the leak. Without the extra `ALLOC` the file would be identical to
 `err_view_free_base_with_live_view.txt` and would prove nothing new.
 
+### F5. `VIEW_MOVE` (step 4)
+
+A move slides a window along its base. The base and the length never change.
+The offset is measured from the **start of the base**, not from where the view
+sits now and never from the arena.
+
+| File | What it checks | Why it matters |
+|------|----------------|----------------|
+| `ok_view_move_basic.txt` | Three moves on one view | The normal path |
+| `ok_view_move_to_last_row.txt` | Offset 48, length 16, base 64 | The boundary. An off-by-one rejects it |
+| `ok_view_move_indirect_offset.txt` | `SET`, `ADD`, `VIEW_MOVE @0` | The KV-cache pattern `ADD` exists for |
+| `ok_view_move_writes_through_the_window.txt` | Copy lands at row 2, not row 0 | A moved view still reads and writes |
+| `err_view_move_past_end.txt` | Offset 64 on a 64-byte base (E10) | The range check must use the **base's** size |
+| `err_view_move_on_buffer.txt` | Moving handle 0 (E11) | A buffer owns its memory |
+| `err_view_move_on_freed_view.txt` | Moving a freed view (E11) | |
+| `err_view_move_unknown_handle.txt` | Handle 99 | Without the VM check this indexes out of range |
+| `err_view_move_unaligned_offset.txt` | Offset 2 (E4) | A window must not split a float |
+| `err_view_move_negative_offset.txt` | Offset -4 | `-4 % 4 == 0`, so alignment alone lets it pass |
+| `err_view_move_one_arg.txt` | `VIEW_MOVE 1` | Arity, caught by the verifier |
+| `err_view_move_free_base_after_move.txt` | `FREE` the base after a move (E7) | A move must not disturb `view_count` |
+
+**What no bytecode file here can prove.** That a move is **absolute**, not a
+step. Two `VIEW_MOVE 1 16` lines in a row must leave the view at 16, not 32 —
+but only a data check shows the difference, and these files mostly check that
+the run succeeds. The unit test
+`vm VIEW_MOVE: the offset is absolute in the base, not a step` covers it.
+
 **What these files still do NOT cover.** `live_buffer_count` and
 `live_view_count` are private and no instruction reads them. A count that
 drifts is invisible here, and a green run proves nothing about it. The

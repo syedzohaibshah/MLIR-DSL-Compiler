@@ -1,0 +1,7 @@
+.version 1
+// Arity. VIEW_MOVE takes a view and an offset. The verifier rejects this
+// before the run starts.
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1
+EOF

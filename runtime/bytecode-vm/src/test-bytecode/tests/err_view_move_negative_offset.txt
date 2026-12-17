@@ -1,0 +1,7 @@
+.version 1
+// A negative offset. Note that -4 % 4 == 0 in C++, so the alignment test
+// alone lets this through. The sign test is what rejects it.
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1 -4
+EOF

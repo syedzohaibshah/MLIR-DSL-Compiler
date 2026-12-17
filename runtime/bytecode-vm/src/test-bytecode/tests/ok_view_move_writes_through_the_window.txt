@@ -1,0 +1,12 @@
+.version 1
+// A moved view still reads and writes. The copy lands at row 2, not row 0.
+.input 0 16 row
+.output 0 64 cache
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1 32
+COPY_H2D 1 0 16
+COPY_D2H 0 0 64
+FREE 1
+FREE 0
+EOF

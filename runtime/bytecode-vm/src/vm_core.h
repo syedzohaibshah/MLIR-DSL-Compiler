@@ -71,6 +71,7 @@ private:
     // Device-independent buffer checks (rule D7).
     Error allocateBuffer(int size, int line_number);
     Error allocateView(int buffer_id, int offset, int length,int line_number);
+    Error moveViewTo(int view, int new_offset, int line_number);
     Error freeBuffer(int handle, int line_number);
 
     // E7 reporting: the handle of the first live view of `base`, or -1.

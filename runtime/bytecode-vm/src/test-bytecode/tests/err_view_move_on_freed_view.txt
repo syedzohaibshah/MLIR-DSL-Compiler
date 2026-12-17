@@ -1,0 +1,7 @@
+.version 1
+// E11. A freed handle cannot move. checkBuffer owns this rule.
+ALLOC 64
+VIEW 0 0 16
+FREE 1
+VIEW_MOVE 1 16
+EOF

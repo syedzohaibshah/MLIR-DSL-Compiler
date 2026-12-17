@@ -110,7 +110,7 @@ Error run(const std::string& bytecode_path, const std::string& data_path){
             return makeError("data file has no array named " + slots[i], 0);
         }
     }
-    if(data.find("expected") == data.end()){
+    if(data.find("expected") == data.end()simp){
         return makeError("data file has no array named expected", 0);
     }
 

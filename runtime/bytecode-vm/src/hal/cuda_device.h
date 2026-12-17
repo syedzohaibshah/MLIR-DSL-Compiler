@@ -56,7 +56,7 @@ public:
     Error download(DeviceHandle handle, void* dst, int size, int line) override;
     Error dispatch(const std::vector<int>& args, int line) override;
     Error createView(DeviceHandle handle, int64_t offset, int64_t length, int line, DeviceHandle& out_handle) override;
-
+    Error moveView(DeviceHandle view, int64_t offset, int line) override;
  DeviceLimits limits() const override;
     
 };

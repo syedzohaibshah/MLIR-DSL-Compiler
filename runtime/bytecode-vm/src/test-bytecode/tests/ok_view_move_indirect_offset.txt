@@ -1,0 +1,13 @@
+.version 1
+// The KV-cache pattern. A register holds the byte offset, ADD steps it by one
+// row, and VIEW_MOVE follows. This is what ADD was added for (design 3.5).
+ALLOC 64
+VIEW 0 0 16
+SET 0 0
+ADD 0 16
+VIEW_MOVE 1 @0
+ADD 0 16
+VIEW_MOVE 1 @0
+FREE 1
+FREE 0
+EOF

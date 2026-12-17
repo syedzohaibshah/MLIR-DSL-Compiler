@@ -2388,6 +2388,350 @@ static void test_budget_is_released_by_free(){
     result(name, e.ok, "the budget was not released on free: " + e.msg);
 }
 
+// ---------------------------------------------------------------------------
+// VIEW_MOVE through the VM. Step 4 of the view design.
+//
+// A move slides a window along its base. The base and the length never change.
+// The offset is measured from the start of the BASE, not from where the view
+// sits now, and never from the arena. See design doc 6d.
+// ---------------------------------------------------------------------------
+
+// The step-4 test the design asks for: write row 0, move, write row 1, then
+// read the whole base and check both rows landed in the right place.
+static void test_vm_view_move_writes_two_rows(){
+    const char* name = "vm VIEW_MOVE: write row 0, move, write row 1";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 16 row\n.input 1 64 zeros\n.output 0 64 cache\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+
+    float row[4] = {7, 8, 9, 10};
+    float zeros[16] = {0};
+    if(!vm.setInput(0, row, sizeof(row)).ok){ result(name, false, "setInput failed"); return; }
+    if(!vm.setInput(1, zeros, sizeof(zeros)).ok){ result(name, false, "setInput failed"); return; }
+
+    // A 4-row cache, each row 16 bytes. One view walks it.
+    // The arena is malloc'd, not calloc'd, so clear the base first. The
+    // untouched rows then hold a known value, not whatever was there.
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("COPY_H2D",  {0, 1, 64}, 2),   // clear the whole base
+        op("VIEW",      {0, 0, 16}, 3),   // handle 1: row 0
+        op("COPY_H2D",  {1, 0, 16}, 4),
+        op("VIEW_MOVE", {1, 32},    5),   // -> row 2
+        op("COPY_H2D",  {1, 0, 16}, 6),
+        op("COPY_D2H",  {0, 0, 64}, 7),   // read the WHOLE base
+        op("FREE",      {1},        8),
+        op("FREE",      {0},        9),
+        op("EOF",       {},        10),
+    };
+    Error e = vm.execute(prog);
+    if(!e.ok){ result(name, false, e.msg); return; }
+
+    float got[16] = {0};
+    if(!vm.getOutput(0, got, sizeof(got)).ok){ result(name, false, "getOutput failed"); return; }
+
+    // Rows 0 and 2 hold the data. Rows 1 and 3 were never written.
+    float want[16] = {7,8,9,10,  0,0,0,0,  7,8,9,10,  0,0,0,0};
+    std::string why;
+    result(name, sameFloats(got, want, 16, why), why);
+}
+
+// A move is ABSOLUTE within the base, not a step. Two identical moves must
+// leave the view where it was. This is the question everybody gets wrong.
+static void test_vm_view_move_is_absolute_not_relative(){
+    const char* name = "vm VIEW_MOVE: the offset is absolute in the base, not a step";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 16 row\n.input 1 64 zeros\n.output 0 64 cache\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+
+    float row[4] = {5, 5, 5, 5};
+    float zeros[16] = {0};
+    if(!vm.setInput(0, row, sizeof(row)).ok){ result(name, false, "setInput failed"); return; }
+    if(!vm.setInput(1, zeros, sizeof(zeros)).ok){ result(name, false, "setInput failed"); return; }
+
+    // Move to 16 twice. If a move were a step, the second would land at 32.
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("COPY_H2D",  {0, 1, 64}, 2),   // clear the base first
+        op("VIEW",      {0, 0, 16}, 3),
+        op("VIEW_MOVE", {1, 16},    4),
+        op("VIEW_MOVE", {1, 16},    5),
+        op("COPY_H2D",  {1, 0, 16}, 6),
+        op("COPY_D2H",  {0, 0, 64}, 7),
+        op("FREE",      {1},        8),
+        op("FREE",      {0},        9),
+        op("EOF",       {},        10),
+    };
+    Error e = vm.execute(prog);
+    if(!e.ok){ result(name, false, e.msg); return; }
+
+    float got[16] = {0};
+    if(!vm.getOutput(0, got, sizeof(got)).ok){ result(name, false, "getOutput failed"); return; }
+
+    float want[16] = {0,0,0,0,  5,5,5,5,  0,0,0,0,  0,0,0,0};
+    std::string why;
+    result(name, sameFloats(got, want, 16, why), why);
+}
+
+// The KV-cache pattern: a register holds the byte offset, ADD steps it, and
+// VIEW_MOVE follows. This is what the design is for (3.8).
+static void test_vm_view_move_walks_rows_in_a_loop(){
+    const char* name = "vm VIEW_MOVE: a register-driven loop fills every row";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 16 row\n.output 0 64 cache\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+
+    float row[4] = {2, 2, 2, 2};
+    if(!vm.setInput(0, row, sizeof(row)).ok){ result(name, false, "setInput failed"); return; }
+
+    // r0 = byte offset, r1 = rows left. Four passes, 16 bytes apart.
+    std::vector<opcode> prog = {
+        /* 0 */ op("ALLOC",     {64},        1),
+        /* 1 */ op("VIEW",      {0, 0, 16},  2),
+        /* 2 */ op("SET",       {0, 0},      3),
+        /* 3 */ op("SET",       {1, 4},      4),
+        /* 4 */ op("VIEW_MOVE", {1, -1},     5),   // arg 1 patched to @0 below
+        /* 5 */ op("COPY_H2D",  {1, 0, 16},  6),
+        /* 6 */ op("ADD",       {0, 16},     7),
+        /* 7 */ op("DEC",       {1},         8),
+        /* 8 */ op("COND_BR",   {1, 9, 4},   9),   // r1 == 0 -> 9, else loop to 4
+        /* 9 */ op("COPY_D2H",  {0, 0, 64}, 10),
+        /*10 */ op("FREE",      {1},        11),
+        /*11 */ op("FREE",      {0},        12),
+        /*12 */ op("EOF",       {},         13),
+    };
+    prog[4].args[1] = Arg{0, true};   // @0: read the offset register
+
+    Error e = vm.execute(prog);
+    if(!e.ok){ result(name, false, e.msg); return; }
+
+    float got[16] = {0};
+    if(!vm.getOutput(0, got, sizeof(got)).ok){ result(name, false, "getOutput failed"); return; }
+
+    float want[16] = {2,2,2,2, 2,2,2,2, 2,2,2,2, 2,2,2,2};
+    std::string why;
+    result(name, sameFloats(got, want, 16, why), why);
+}
+
+// E10. A move past the end of the base is rejected, and the view keeps its
+// OLD offset. The write afterwards must still land at row 0.
+static void test_vm_view_move_out_of_range_keeps_old_offset(){
+    const char* name = "vm VIEW_MOVE: a rejected move leaves the old offset (E10)";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    // 48 + 16 = 64 fits exactly. 64 + 16 does not.
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("VIEW",      {0, 0, 16}, 2),
+        op("VIEW_MOVE", {1, 48},    3),   // legal: the last row
+        op("VIEW_MOVE", {1, 64},    4),   // past the end
+        op("EOF",       {},         5),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM moved a view past the end of its base");
+}
+
+// E11. A buffer is not a view. It owns its memory and must not slide.
+static void test_vm_view_move_on_a_buffer_rejected(){
+    const char* name = "vm VIEW_MOVE: moving a buffer is rejected (E11)";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},    1),
+        op("VIEW_MOVE", {0, 16}, 2),   // handle 0 is a buffer
+        op("EOF",       {},      3),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM moved a real buffer");
+}
+
+// E11. A freed view cannot move. checkBuffer owns this.
+static void test_vm_view_move_on_a_freed_view_rejected(){
+    const char* name = "vm VIEW_MOVE: moving a freed view is rejected (E11)";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("VIEW",      {0, 0, 16}, 2),
+        op("FREE",      {1},        3),
+        op("VIEW_MOVE", {1, 16},    4),
+        op("EOF",       {},         5),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM moved a freed view");
+}
+
+// An unallocated handle. Without the VM check this indexes `buffers` out of
+// range -- undefined behaviour inside the VM itself, not a clean error.
+static void test_vm_view_move_on_an_unknown_handle_rejected(){
+    const char* name = "vm VIEW_MOVE: an unallocated handle is rejected";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},    1),
+        op("VIEW_MOVE", {99, 0}, 2),
+        op("EOF",       {},      3),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM moved a handle that was never allocated");
+}
+
+// E4. A misaligned offset would split a float.
+static void test_vm_view_move_unaligned_offset_rejected(){
+    const char* name = "vm VIEW_MOVE: an unaligned offset is rejected (E4)";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("VIEW",      {0, 0, 16}, 2),
+        op("VIEW_MOVE", {1, 2},     3),
+        op("EOF",       {},         4),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM accepted an unaligned move");
+}
+
+// A negative offset. Note -4 % 4 == 0 in C++, so the alignment check alone
+// would let this through. The sign test is what catches it.
+static void test_vm_view_move_negative_offset_rejected(){
+    const char* name = "vm VIEW_MOVE: a negative offset is rejected";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("VIEW",      {0, 0, 16}, 2),
+        op("VIEW_MOVE", {1, -4},    3),
+        op("EOF",       {},         4),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "the VM accepted a negative move offset");
+}
+
+// A move must not change the handle budget. VIEW_MOVE adds no descriptor --
+// that is the whole reason it exists instead of VIEW+FREE per step (3.4).
+static void test_vm_view_move_does_not_spend_the_budget(){
+    const char* name = "vm VIEW_MOVE: a move costs no handle budget";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+
+    RuntimeLimits small;
+    small.MAX_LIVE_HANDLES = 2;        // exactly one buffer and one view
+    VM vm(&npu, small);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    // Four moves on a budget that has no room for a second view. If VIEW_MOVE
+    // called checkCaps or appended a slot, this would fail.
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("VIEW",      {0, 0, 16}, 2),
+        op("VIEW_MOVE", {1, 16},    3),
+        op("VIEW_MOVE", {1, 32},    4),
+        op("VIEW_MOVE", {1, 48},    5),
+        op("VIEW_MOVE", {1, 0},     6),
+        op("FREE",      {1},        7),
+        op("FREE",      {0},        8),
+        op("EOF",       {},         9),
+    };
+    Error e = vm.execute(prog);
+    result(name, e.ok, "a move spent handle budget: " + e.msg);
+}
+
+// A moved view still protects its base. The move must not disturb view_count.
+static void test_vm_view_move_keeps_the_base_protected(){
+    const char* name = "vm VIEW_MOVE: a moved view still blocks FREE of its base (E7)";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    vm.setLeakPolicy(LeakPolicy::WARN_AND_FREE);
+    if(!bindHeader(vm, "").ok){ result(name, false, "could not bind signature"); return; }
+
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},       1),
+        op("VIEW",      {0, 0, 16}, 2),
+        op("VIEW_MOVE", {1, 32},    3),
+        op("FREE",      {0},        4),   // must still fail: handle 1 is live
+        op("EOF",       {},         5),
+    };
+    Error e = vm.execute(prog);
+    result(name, !e.ok, "a moved view stopped protecting its base");
+}
+
+// A view of a view, then moved. The flatten put a REAL buffer in `base`, so
+// the move is checked against the buffer's 64 bytes, not the parent's 16.
+static void test_vm_view_move_on_a_view_of_a_view(){
+    const char* name = "vm VIEW_MOVE: a view of a view moves within the real buffer";
+    emunpuDevice npu;
+    if(!npu.status().ok){ result(name, false, "device not created"); return; }
+    VM vm(&npu);
+    if(!bindHeader(vm, ".input 0 8 row\n.input 1 64 zeros\n.output 0 64 base\n").ok){
+        result(name, false, "could not bind signature"); return;
+    }
+
+    float row[2] = {3, 4};
+    float zeros[16] = {0};
+    if(!vm.setInput(0, row, sizeof(row)).ok){ result(name, false, "setInput failed"); return; }
+    if(!vm.setInput(1, zeros, sizeof(zeros)).ok){ result(name, false, "setInput failed"); return; }
+
+    // handle 2 is a view of handle 1, flattened onto handle 0 at offset 16.
+    // Moving it to 48 is legal against the BASE (48+8 <= 64) but would be
+    // illegal against handle 1's 16 bytes. The flatten is what makes it work.
+    std::vector<opcode> prog = {
+        op("ALLOC",     {64},        1),
+        op("COPY_H2D",  {0, 1, 64},  2),   // clear the base first
+        op("VIEW",      {0, 16, 16}, 3),
+        op("VIEW",      {1, 0, 8},   4),
+        op("VIEW_MOVE", {2, 48},     5),
+        op("COPY_H2D",  {2, 0, 8},   6),
+        op("COPY_D2H",  {0, 0, 64},  7),
+        op("FREE",      {2},         8),
+        op("FREE",      {1},         9),
+        op("FREE",      {0},        10),
+        op("EOF",       {},         11),
+    };
+    Error e = vm.execute(prog);
+    if(!e.ok){ result(name, false, e.msg); return; }
+
+    float got[16] = {0};
+    if(!vm.getOutput(0, got, sizeof(got)).ok){ result(name, false, "getOutput failed"); return; }
+
+    float want[16] = {0,0,0,0, 0,0,0,0, 0,0,0,0, 3,4,0,0};
+    std::string why;
+    result(name, sameFloats(got, want, 16, why), why);
+}
+
 static void test_leak_sweep_frees_a_view_before_its_base(){
     const char* name = "leak sweep: WARN_AND_FREE frees a view before its base";
     emunpuDevice npu;
@@ -2604,6 +2948,19 @@ int main(){
     test_budget_stops_a_view_loop();
     test_budget_is_shared_between_views_and_buffers();
     test_budget_is_released_by_free();
+
+    test_vm_view_move_writes_two_rows();
+    test_vm_view_move_is_absolute_not_relative();
+    test_vm_view_move_walks_rows_in_a_loop();
+    test_vm_view_move_out_of_range_keeps_old_offset();
+    test_vm_view_move_on_a_buffer_rejected();
+    test_vm_view_move_on_a_freed_view_rejected();
+    test_vm_view_move_on_an_unknown_handle_rejected();
+    test_vm_view_move_unaligned_offset_rejected();
+    test_vm_view_move_negative_offset_rejected();
+    test_vm_view_move_does_not_spend_the_budget();
+    test_vm_view_move_keeps_the_base_protected();
+    test_vm_view_move_on_a_view_of_a_view();
 
     test_setInput_negative_slot();   // keep last
 

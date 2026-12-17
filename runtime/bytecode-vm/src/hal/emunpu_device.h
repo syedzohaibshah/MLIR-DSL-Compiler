@@ -150,6 +150,10 @@ public:
      Error createView(DeviceHandle base, int64_t offset, int64_t length,
                       int line, DeviceHandle& out_handle) override;
 
+
+
+    Error moveView(DeviceHandle view, int64_t offset, int line) override ;
+
      // Reports a view's REAL base handle and its byte offset within that base.
      // Not part of the Device interface: the VM keeps its own copy of these
      // values, so only a direct HAL caller (a unit test) needs this.

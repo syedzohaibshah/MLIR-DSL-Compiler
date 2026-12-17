@@ -1,0 +1,5 @@
+.version 1
+// E11. Handle 0 is a real buffer. It owns its memory and must not slide.
+ALLOC 64
+VIEW_MOVE 0 16
+EOF

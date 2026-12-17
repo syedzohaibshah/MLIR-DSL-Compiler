@@ -1,0 +1,11 @@
+.version 1
+// VIEW_MOVE slides a window along its base. The base and length never change.
+// Three moves on one view: rows 1, 2 and 3 of a 4-row, 16-byte-row cache.
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1 16
+VIEW_MOVE 1 32
+VIEW_MOVE 1 48
+FREE 1
+FREE 0
+EOF

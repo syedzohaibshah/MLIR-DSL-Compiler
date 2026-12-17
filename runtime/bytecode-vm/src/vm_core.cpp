@@ -252,6 +252,53 @@ Error VM::allocateView(int buffer_id, int offset, int length, int line_number){
     return ok();
 }
 
+Error VM::moveViewTo(int view, int new_offset, int line_number){
+
+
+int view_size;
+    RETURN_IF_ERROR(checkBuffer(view, view_size, line_number)); 
+
+    //A buffer has base == -1 and must not move.
+   if(buffers[view].base == -1){
+        return makeError("VIEW_MOVE needs a view, handle " + std::to_string(view) +
+                         " is a buffer", line_number);
+    }
+//will give the base size of the view and check if the base is valid
+        int base_size;
+    RETURN_IF_ERROR(checkBuffer(buffers[view].base, base_size, line_number));
+
+
+if(new_offset < 0){
+        return makeError("VIEW_MOVE offset " + std::to_string(new_offset) +
+                         " is negative", line_number);
+    }
+    if((int64_t)new_offset + (int64_t)view_size > (int64_t)base_size){
+        return makeError("VIEW_MOVE range [" + std::to_string(new_offset) + ", " +
+                         std::to_string((int64_t)new_offset + view_size) +
+                         ") exceeds base buffer " + std::to_string(buffers[view].base) +
+                         " of " + std::to_string(base_size) + " bytes", line_number);
+    }
+
+    const int alignment = device->limits().alignment_bytes;
+    if(alignment > 0 && new_offset % alignment != 0){
+        return makeError("VIEW_MOVE offset " + std::to_string(new_offset) +
+                         " must be a multiple of " + std::to_string(alignment),
+                         line_number);
+    }
+
+
+
+    RETURN_IF_ERROR(device->moveView(view, new_offset, line_number));
+
+    buffers[view].offset = new_offset; //update the offset of the view in the buffer table
+    return ok();
+
+
+
+
+
+}
+
 
 // for debugging only. Returns the handle of the first live view whose base is
 // `base`, or -1 if there is none. The caller already knows one exists, because
@@ -537,6 +584,22 @@ Error VM::dispatch(const std::string& name, const std::vector<Arg>& args, int li
         
         next_index = index+1;
         return ok();
+    }else if(name=="VIEW_MOVE" && args.size()==2){ //value //value
+
+        int view_id;
+        RETURN_IF_ERROR(resolveValue(args[0], view_id, line_number));
+
+        int new_offset;
+        RETURN_IF_ERROR(resolveValue(args[1], new_offset, line_number));
+
+        RETURN_IF_ERROR(moveViewTo(view_id, new_offset, line_number));
+
+        next_index = index+1;
+        return ok();
+
+
+
+
     }
     else if(name=="EOF" && args.size()==0){
         std::cout<<"End of file"<<std::endl;

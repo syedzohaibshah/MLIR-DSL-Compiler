@@ -1,0 +1,6 @@
+.version 1
+// E4. Offset 2 would start the window in the middle of a float.
+ALLOC 64
+VIEW 0 0 16
+VIEW_MOVE 1 2
+EOF

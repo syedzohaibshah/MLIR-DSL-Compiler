@@ -334,6 +334,69 @@ emunpuDevice::emunpuDevice(){
 
 
 
+ Error emunpuDevice::moveView(DeviceHandle view, int64_t offset, int line) {
+
+RETURN_IF_ERROR(isValidHandle(view, line));
+if(!buffer_table[view].is_view){
+    return makeError("handle " + std::to_string(view) + " is a buffer, not a view", line);
+}
+
+if(offset <0){
+    return makeError("view offset must be non-negative, got offset " +
+                     std::to_string(offset), line);
+                    
+        }
+
+        const int64_t alignment = limits().alignment_bytes;
+        if(offset % alignment != 0){
+            return makeError("view offset must be a multiple of " +
+                             std::to_string(alignment) + ", got offset " +
+                             std::to_string(offset), line); 
+            }
+            
+            const int base = buffer_table[view].base; 
+            const int64_t length = buffer_table[view].bytes; //length of the view in bytes
+
+
+            if(offset + length > buffer_table[base].bytes){
+                return makeError("new view range [" + std::to_string(offset) + ", " +
+                                 std::to_string(offset + length) + ") exceeds base buffer of " +
+                                 std::to_string(buffer_table[base].bytes) + " bytes", line);
+            }
+
+            emunpu_global_mem_t* global_mem = emunpu_device_global_mem(emu_device);
+            if(global_mem == nullptr) return makeError("emunpu devie global memory not available", line);   
+            
+
+            // lookup the base descriptor to get its absolute offset, then add the new relative offset
+            const emunpu_tensor_desc_t* base_desc = emunpu_global_mem_lookup(global_mem, buffer_table[base].real_id);
+            if(base_desc == nullptr) return makeError("base tensor  not found", line);
+
+                // lookup() returns const, so find the view's own descriptor to write it.
+            emunpu_tensor_desc_t* d=nullptr;
+            for(uint32_t i = 0; i < global_mem->desc_count; ++i){
+                if(global_mem->descs[i].id == buffer_table[view].real_id){
+                    d=&global_mem->descs[i];
+                    break;
+                }
+            }
+
+            if(d==nullptr){
+                return makeError("view descriptor not found", line);
+            }
+
+
+         // Every check passed, so nothing below can fail. The two records stay in step.
+        d->offset = base_desc->offset + (uint64_t)offset;   // absolute
+        buffer_table[view].offset = offset;                  // relative to base
+
+
+        return ok();
+
+  }
+
+
+
   Error emunpuDevice::viewInfo(DeviceHandle h, DeviceHandle& out_base, int64_t& out_offset){
         RETURN_IF_ERROR(isValidHandle(h, 0));
         if(!buffer_table[h].is_view){

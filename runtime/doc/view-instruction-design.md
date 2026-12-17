@@ -2,8 +2,8 @@
 
 | Item | Value |
 |---|---|
-| Status | Steps 1, 2 and 3 of §6 are **done**. 77 unit tests, 84 bytecode tests. Every edge case except E12 is implemented (see §5.3). Step 4 (`VIEW_MOVE`) is next. |
-| Date | 2026-12-13 (revision 2, steps 1 to 3 done) |
+| Status | Steps 1 to 4 of §6 are **done**. 89 unit tests, 96 bytecode tests, 23 gap, 25 stress: **233 passed, 0 failed**. Every edge case except E12 is implemented (see §5.3). Step 5 (E12 overlap) is next. |
+| Date | 2026-12-17 (revision 2, steps 1 to 4 done) |
 | Owner | Syed Zohaib Shah |
 | Replaces | Revision 1 of this file (same date). Revision 1 was wrong on one key fact. See §1. |
 
@@ -89,6 +89,8 @@ k_new    [1, head_dim]           made by a LAUNCH at each step
 
 No instruction can write into the middle of a buffer. So the KV cache cannot be written today.
 
+The fix costs no memory. It costs **one descriptor entry** of 1024 (§5.1).
+
 ---
 
 ## 3. The design
@@ -97,10 +99,19 @@ No instruction can write into the middle of a buffer. So the KV cache cannot be 
 
 A view is a **handle** that names a contiguous byte range of a real buffer.
 
+**In one sentence:** a view allocates **no memory**. It adds one record to
+emunpu's descriptor table. That record names a byte range of a buffer that
+already exists. A view **reads and writes** that range. Writing is the reason
+it exists (§3.3).
+
 | | Buffer handle | View handle |
 |---|---|---|
 | Made by | `ALLOC size` | `VIEW base offset length` |
 | Owns memory | Yes | **No** |
+| Takes memory from the arena | **Yes** (`emunpu_arena_carve`) | **No. None.** |
+| Adds a record to `descs[]` | Yes | Yes |
+| Reads the range | Yes | Yes |
+| **Writes the range** | Yes | **Yes** |
 | Has its own emunpu tensor id | Yes | **Yes** (a hand-made descriptor) |
 | `descriptor.offset` | Where the allocator put it | `base.offset + offset` |
 | `descriptor.size` | `size` | `length` |
@@ -194,7 +205,7 @@ IREE uses B because its kernels take raw pointers. emunpu kernels take tensor id
 | Opcode | Arguments | Meaning |
 |---|---|---|
 | `VIEW` | `base offset length` | Make a new handle for bytes `[offset, offset+length)` of `base`. The new handle is the next handle number, the same rule as `ALLOC`. |
-| `VIEW_MOVE` | `view offset` | Move `view` to a new `offset` in the same base. The length does not change. |
+| `VIEW_MOVE` | `view offset` | Move `view` to `offset` **bytes from the start of its base**. The base and the length do not change. The offset is absolute within the base, not a step: two identical `VIEW_MOVE` lines leave the view in the same place. See §6d. |
 | `ADD` | `reg value` | `reg = reg + value`. |
 
 All arguments of `VIEW` and `VIEW_MOVE` are VALUE operands, so `@N` is valid. All offsets and lengths are in **bytes**, the same unit as `ALLOC`.
@@ -698,10 +709,156 @@ the invariant, not only the output bytes.
 
 It calls `emunpu_arena_release(offset, size)`. For a view, that gives **part of the base's memory** back to the free list. The next `ALLOC` then overwrites live data. Nothing reports an error. Put the `is_view` branch at the top of `free`.
 
-**6d. `moveView`**
+**6d. `moveView`, explained in full**
 
-- Look up the view's descriptor. Set `offset = base.offset + new_offset`. Nothing else changes.
-- This is safe only because kernels run at once (`stream = nullptr`). If streams are added later, synchronize the stream before a move or a view `FREE` (E19).
+`VIEW_MOVE` slides a window along its base. The base and the length never
+change. Only the position changes.
+
+**The question everybody asks first.** The `offset` in `VIEW_MOVE view offset`
+is measured from **the start of the base buffer**. It is **not** an arena
+address, and it is **not** added to where the view sits now.
+
+| | What it means | Example |
+|---|---|---|
+| **Right** | "Put the window 32 bytes into the base." | `VIEW_MOVE k_row 32` -> row 2 of a 16-byte-row cache |
+| Wrong | "Move the window 32 bytes further along." | A move is **absolute within the base**, not a step |
+| Wrong | "Put the window at arena byte 32." | The bytecode never sees arena addresses |
+
+So two `VIEW_MOVE k_row 32` in a row leave the view in the same place. The
+register pattern in §3.8 works because `ADD 0 16` grows the **register**, and
+the register holds the offset from the start of the base.
+
+**6d-1. The worked example**
+
+Take a KV cache of 4 rows, each row 4 floats = 16 bytes.
+
+```
+ALLOC 64              -> handle 0, the cache. The allocator puts it at arena 64.
+VIEW 0 0 16           -> handle 1, "k_row". One row, at row 0.
+```
+
+Two records now exist. Note that they hold **different numbers**:
+
+```
+buffer_table[1] = { real_id=2, bytes=16, is_view=true, base=0, offset=0  }
+                                                                 ^ relative to handle 0
+
+descs[1]        = { id=2, size=16, offset=64 }
+                                     ^ absolute, in the arena
+```
+
+Now move the window to row 2:
+
+```
+VIEW_MOVE 1 32        // 32 = 2 rows * 16 bytes
+```
+
+The picture:
+
+```
+arena:   [ ........................................................ ]
+          ^0                    ^64 = the base (handle 0) starts here
+                                 |
+                                 |<--- the base, 64 bytes ---------->|
+                                 | row0  | row1  | row2  | row3  |
+                                 ^64     ^80     ^96     ^112
+                                                 ^^^^
+                                                 the view must land here
+
+new absolute = base_desc->offset  +  new relative offset
+             = 64                 +  32
+             = 96
+```
+
+After the move:
+
+```
+buffer_table[1].offset = 32      // relative: "32 bytes into handle 0"
+descs[1].offset        = 96      // absolute: "arena byte 96"
+descs[1].size          = 16      // UNCHANGED. The window never resizes.
+```
+
+**The two numbers are both correct and both necessary.** They answer different
+questions:
+
+| Record | Holds | Answers | Who reads it |
+|---|---|---|---|
+| `buffer_table[view].offset` | **relative** (32) | "Where in the base?" | The HAL's own range checks. The VM's copy of it. |
+| `descs[view].offset` | **absolute** (96) | "Where in the arena?" | emunpu kernels, through `emunpu_resolve` |
+
+Store the arena number in `buffer_table` and the range check breaks: `96 + 16`
+is past a 64-byte base, so a legal move looks illegal. Store the relative
+number in `descs[]` and the kernel writes at arena byte 32 — inside some other
+buffer. Both mistakes are silent.
+
+**6d-2. What `emunpu_global_mem_lookup` does**
+
+```c
+const emunpu_tensor_desc_t* emunpu_global_mem_lookup(
+    const emunpu_global_mem_t* gm, emunpu_tensor_id_t id);
+```
+
+It turns a **tensor id** into a pointer to that tensor's **descriptor**. It
+searches `descs[]` for the entry whose `id` matches, and returns its address.
+It returns `NULL` if no entry matches. It reads memory; it never changes
+anything.
+
+Remember the chain from §6b-1:
+
+```
+tensor id  --lookup-->  descs[i]  --.offset-->  arena + offset  =  the memory
+           ^^^^^^^^^^
+           this function is only this one arrow
+```
+
+`moveView` calls it for **one number**: `base_desc->offset`, which is where the
+base starts in the arena. Without it the HAL cannot turn a relative offset into
+an absolute one.
+
+**Why the code does not use it to find the VIEW's descriptor.** Look at the
+return type: `const`. `lookup` gives read-only access. `moveView` has to
+**write** `d->offset`, so it scans `global_mem->descs[]` directly and keeps a
+non-const pointer. `registerAlias` does the same thing for the same reason
+(`&gm->descs[gm->desc_count++]`).
+
+**6d-3. The two lines at the end of `moveView`**
+
+```cpp
+d->offset = base_desc->offset + (uint64_t)offset;   // absolute: 64 + 32 = 96
+buffer_table[view].offset = offset;                  // relative: 32
+```
+
+Line 1 tells **emunpu** where the window now is. Every kernel, upload and
+download reads this, through `emunpu_resolve`.
+
+Line 2 tells **the HAL's own table** where the window now is. The next
+`moveView` reads `bytes` and `base` from this slot, and the range check needs
+the relative frame.
+
+**Why they are the last two lines.** Every check runs above them. Once control
+reaches here nothing can fail, so the two records are updated together and can
+never disagree. That is E10: a rejected move must leave the view exactly as it
+was. If a check sat between these two lines, a failure would update one record
+and not the other — and the HAL would then believe something different from
+emunpu, with no error anywhere.
+
+Compare this with `createView`, which has the same rule for the same reason:
+all checks first, then `registerAlias`, then `push_back`.
+
+**6d-4. Why `base` needs no flattening here**
+
+`buffer_table[view].base` is **already a real buffer**. `createView` flattened
+it when the view was made (decision 4). So `moveView` does one lookup, never a
+loop, and `base_desc->offset` is always a true arena position.
+
+This is `VIEW_MOVE`'s easy case, not its hard one.
+
+**6d-5. Streams (E19)**
+
+This is safe only because kernels run at once (`stream = nullptr`). A move
+changes where a live tensor id points. If streams are added later, a kernel
+queued but not yet run would read the **new** offset and write the wrong row.
+Synchronize the stream before a move or a view `FREE`.
 
 **6e. `requireElements` and `upload` / `download`**
 
@@ -821,7 +978,7 @@ them for two reasons:
 
 ---
 
-### 5.3 What is implemented (2026-12-13)
+### 5.3 What is implemented (2026-12-17)
 
 | Case | Where | State |
 |---|---|---|
@@ -842,10 +999,10 @@ them for two reasons:
 | E18 `ADD` overflow | VM | Done |
 | E20 kernel reads past a view | HAL | Done, `requireElements` reads the view's own `bytes` |
 | E21 emunpu struct changes | Unit test | Done |
-| **E10** `VIEW_MOVE` out of range | VM | **Step 4** |
-| **E11** `VIEW_MOVE` on a buffer | VM | **Step 4** |
-| **E19** streams and `moveView` | HAL | **Step 4** |
-| **E12** `LAUNCH` output overlaps an input | HAL `dispatch` | **Step 5** |
+| E10 `VIEW_MOVE` out of range | VM | Done, the old offset survives a rejected move |
+| E11 `VIEW_MOVE` on a buffer or a freed view | VM | Done |
+| E19 streams and `moveView` | HAL | Done, a comment records the rule. No stream exists yet. |
+| **E12** `LAUNCH` output overlaps an input | HAL `dispatch` | **Step 5. The only one left.** |
 
 **Why E12 waits.** With `ALLOC` alone, two handles never share bytes. Views break that, but only a loop that writes into a moving view makes the overlap likely. Do E12 beside `VIEW_MOVE`.
 
@@ -863,6 +1020,38 @@ Buffers and views share the cap because emunpu holds both kinds in one `descs[]`
 
 `VIEW_MOVE` must **not** call `checkCaps`. It changes an offset; it adds no descriptor. That is the whole reason it exists (§3.4, option C).
 
+### 5.5 What step 4 taught (2026-12-17)
+
+Three findings worth keeping. Each cost real debugging time.
+
+**1. The wrong descriptor, and why the first move hid it.** `moveView` read
+`buffer_table[view].real_id` and called the result `base_desc`. So `base_desc`
+and `d` were the **same record**, and every move added to where the view already
+sat. Offsets compounded.
+
+The **first** move was accidentally correct. A fresh view at relative offset 0
+shares its base's absolute offset, so `d->offset + 32` and
+`base_desc->offset + 32` give the same answer exactly once. A one-move test
+passes. `test_vm_view_move_walks_rows_in_a_loop` makes four chained moves, and
+it is the test that caught the bug.
+
+**Lesson:** a move test with one move proves nothing. Chain at least three.
+
+**2. The arena is not zeroed.** `global_mem.c:25` is `malloc`, not `calloc`.
+Three move tests asserted `0` in the rows they never wrote, and passed only
+because fresh OS pages arrive zeroed. That is luck. Those tests now copy a zero
+buffer over the whole base first, so they check a value they wrote themselves.
+
+**Lesson:** never assert on device memory you did not write.
+
+**3. Two stale-binary cycles.** Twice a test looked broken when the code was
+already correct, because the binary predated the last edit. Build first, then
+run, then write the status.
+
+**Lesson:** a test you have not run is a guess. Write status after the run.
+
+---
+
 ---
 
 ## 6. Order of work
@@ -874,7 +1063,7 @@ Buffers and views share the cap because emunpu holds both kinds in one `descs[]`
 | 1 | **DONE.** `ADD` instruction | One test file: `SET`, `ADD`, a `COND_BR` on the result. One bad test for overflow. |
 | 2 | **DONE.** HAL only: `createView`, `free` for views, `registerAlias`, `unregisterAlias` | Unit test in `unit_tests.cpp`, no bytecode: alloc a base, make a view at offset 16, upload through the view, download the **base**, check that only bytes 16 to 31 changed. Then run a `VEC_ADD` with the view as output. **This proves the whole approach.** |
 | 3 | **DONE.** VM: `VIEW`, `BufferSlot` fields, `FREE` rules, leak order, handle budget | One good test, one bad test per case E1 to E9, E15 and E17 |
-| 4 | `VIEW_MOVE` | Write row 0, move, write row 1, download the base, check both rows |
+| 4 | **DONE.** `VIEW_MOVE` | 12 unit tests, 12 bytecode files. Write row 0, move, write row 1, download the base, check both rows. |
 | 5 | Overlap check, E12 (needs the output position in `KERNEL_TABLE`) | Bad test for E12. **Do this with step 4, not after it:** views only overlap once one is written to in a loop. |
 | 6 | Contract `.version 2`, version gate in the verifier | A version-1 file with `VIEW` fails |
 | 7 | Generator: head-major weights and views | Run step 5 again. **The expected values must not change.** Same maths, new addressing. This is a strong test. |
